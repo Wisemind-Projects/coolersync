@@ -1,0 +1,72 @@
+name: Request SignPath approval
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  sign:
+    if: github.repository == 'Wisemind-Projects/coolersync' && github.ref == 'refs/heads/main' && vars.SIGNPATH_ENABLED == 'true'
+    environment: signing
+    runs-on: windows-2025
+    timeout-minutes: 145
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compile the dashboard and launcher and run isolated tests
+        run: ./build/Build.ps1
+      - name: Upload app-input
+        id: app_input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-input
+          path: out/bin/*.exe
+          if-no-files-found: error
+      - name: Request signing for app
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_APP_CONFIG }}
+          github-artifact-id: ${{ steps.app_input.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: out/signed-app
+      - name: Package the signed executables
+        run: ./build/Package.ps1 -BinaryDirectory out/signed-app -Signed
+      - name: Upload installer-input
+        id: installer_input
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer-input
+          path: out/setup/*.exe
+          if-no-files-found: error
+      - name: Request signing for installer
+        uses: SignPath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_CONFIG }}
+          github-artifact-id: ${{ steps.installer_input.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: out/signed-installer
+      - name: Verify the returned installer
+        run: |
+          $signature = Get-AuthenticodeSignature 'out/signed-installer/CoolerSync-Setup-1.0.0-beta.1.exe'
+          if ($signature.Status -ne 'Valid') { throw 'Invalid installer signature' }
+          $signature.SignerCertificate | Format-List Subject,Thumbprint
+      - name: Upload signed-setup
+        id: signed_setup
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-setup
+          path: out/signed-installer/*.exe
+          if-no-files-found: error

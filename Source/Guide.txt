@@ -1,0 +1,65 @@
+CoolerSync 1.0.0 Beta 1   /   Windows 10 and 11 x64
+
+GET STARTED
+
+1. Close any other app that sends readings to the cooler. If you just
+   uninstalled one, restart Windows before you start CoolerSync.
+2. Open CoolerSync from the Start menu. Use the language menu at the top
+   to switch between English and Brazilian Portuguese.
+3. Look for 8/8 readings and a compatible USB display. If sending is off,
+   click Start sending. Compare the temperatures on the cooler and the app.
+
+To start automatically, run setup again and select both Start CoolerSync
+in the tray and Send readings automatically. The desktop shortcut is optional.
+If you see Hardware sensors, choose Download and install PawnIO 2.2.0 to
+enable more sensor readings. This step needs internet access. Setup keeps
+an existing driver. You can skip PawnIO and add it later by rerunning setup.
+
+CoolerSync is an independent, unofficial project. Neither Husky nor KaBuM!
+sponsors, operates or approves it. All trademarks belong to their owners.
+
+Drag a window edge to resize. Double-click the header to maximize or restore.
+Use Windows Snap to place the dashboard beside another app. On Windows 11,
+hover over Maximize to see layouts. Press Escape to return from Settings
+or Technical details.
+
+Check Technical details and Settings. Sensor coverage depends on the CPU,
+graphics driver, board and firmware. Choose graphics, CPU, board and fan or
+pump sensors manually when needed. Confirm header labels independently.
+Settings take effect immediately. The app never sets fan or pump speeds.
+If board sensors have numbered names, use Choose source. Compare readings
+with System or Motherboard in the board utility or BIOS. Channel numbers
+vary. Leave the source unresolved if unsure. Preferences survive restarts.
+An unavailable saved channel stays unavailable until restored or changed.
+Export report saves local JSON including USB details. Review before sharing.
+
+Only one compatible AA88:8666 HID interface with the expected 11-byte protocol
+is supported. CPU, GPU and board temperatures, CPU and GPU loads, memory usage,
+RPM and CPU power are required. Missing data leaves the dashboard usable.
+Transmission pauses when readings are incomplete or stale. The display may
+retain its last values. USB acceptance does not confirm visible screen updates.
+
+Enable just one version at login. Setup can register CoolerSync in Windows
+Startup Apps. The launcher waits 15 seconds before requesting the installed
+on-demand task. Send at launch overrides the setup default. Automatic sending
+require three complete samples. Monitor only always starts with sending off.
+Close minimizes to the tray. Right-click
+the tray icon to exit. Uninstall from Windows. PawnIO and preferences remain.
+
+SOURCE AND LICENSE
+
+CoolerSync source code is distributed under the Mozilla Public License 2.0.
+See LICENSE and https://github.com/Wisemind-Projects/coolersync for the source
+corresponding to the release tag. Third-party components keep their own terms.
+
+COMPONENTS
+
+LibreHardwareMonitorLib 0.9.6 and dependencies are provided unmodified.
+See Components\Libraries for exact source links, licenses and notices.
+Sora uses SIL OFL 1.1. See Components\Fonts. LibreHardwareMonitor
+includes PawnIO modules. See Components\Libraries for their notices.
+Setup uses Inno Setup 6.7.3 by Jordan Russell and Martijn Laan.
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor
+https://pawnio.eu/
+https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
+https://jrsoftware.org/

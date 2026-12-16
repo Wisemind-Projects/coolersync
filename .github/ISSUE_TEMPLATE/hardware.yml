@@ -1,0 +1,26 @@
+name: Hardware compatibility
+description: Report a missing sensor or a display compatibility issue
+title: "[Hardware] "
+body:
+  - type: markdown
+    attributes:
+      value: Omit serial numbers, usernames, personal paths and full diagnostic logs.
+  - type: input
+    id: version
+    attributes:
+      label: CoolerSync version and Windows version
+    validations:
+      required: true
+  - type: textarea
+    id: hardware
+    attributes:
+      label: CPU, GPU, motherboard, cooler model and USB VID/PID if known
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Steps, expected behavior and actual readings
+      description: Include missing fields, boardSelection, displayState and the physical display behavior. Omit device paths and serial numbers.
+    validations:
+      required: true

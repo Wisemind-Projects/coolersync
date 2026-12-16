@@ -1,0 +1,112 @@
+[
+  {
+    "name": "blacksharp.core",
+    "version": "1.0.7",
+    "sha256": "4f713fe18ee7c85a7c49f28309adaa815714333326aa81fd4d4a81619ecaa0ab",
+    "files": [
+      "lib/net472/BlackSharp.Core.dll"
+    ]
+  },
+  {
+    "name": "diskinfotoolkit",
+    "version": "1.1.2",
+    "sha256": "a997f0b3701e20b2ab9296e07ee4f74f877e75015277fb6bd314ade1e2c4db13",
+    "files": [
+      "lib/net472/DiskInfoToolkit.dll"
+    ]
+  },
+  {
+    "name": "hidsharp",
+    "version": "2.6.4",
+    "sha256": "cf55d4b4d7b42dc1d8496b7b592ba00d1ecd48a70bc07bd8dabd3e9976d108e7",
+    "files": [
+      "lib/net35/HidSharp.dll"
+    ]
+  },
+  {
+    "name": "librehardwaremonitorlib",
+    "version": "0.9.6",
+    "sha256": "60db5e0d9135f4658b385cae139d3b9eaeac0a8e867d322d20b5dbe4c4039197",
+    "files": [
+      "runtimes/win-x64/lib/net472/LibreHardwareMonitorLib.dll"
+    ]
+  },
+  {
+    "name": "ramspdtoolkit-ndd",
+    "version": "1.4.2",
+    "sha256": "57c893824a68c71538055f242586616d4205a671c300897c21b2a6f88270ce64",
+    "files": [
+      "lib/net472/RAMSPDToolkit-NDD.dll"
+    ]
+  },
+  {
+    "name": "system.buffers",
+    "version": "4.6.1",
+    "sha256": "b00451e91d016fbec091ad1e361f3a7015e1d91d4047f7e48a74455b2a673d79",
+    "files": [
+      "lib/net462/System.Buffers.dll"
+    ]
+  },
+  {
+    "name": "system.codedom",
+    "version": "10.0.2",
+    "sha256": "30028b346c7b99ccdc484ea7edbdc7bd038b3c2f007e4e4cbfa3d45768651c2d",
+    "files": [
+      "lib/net462/System.CodeDom.dll"
+    ]
+  },
+  {
+    "name": "system.memory",
+    "version": "4.6.3",
+    "sha256": "26078aeb758c9ae985e8bf851f973026061da6a5eb4837204d0c2d2204c72955",
+    "files": [
+      "lib/net462/System.Memory.dll"
+    ]
+  },
+  {
+    "name": "system.numerics.vectors",
+    "version": "4.6.1",
+    "sha256": "2bc500a86dcb02f2032d6d877f9e2d6e9e4a79080e57239b4198679d4031f2c7",
+    "files": [
+      "lib/net462/System.Numerics.Vectors.dll"
+    ]
+  },
+  {
+    "name": "system.runtime.compilerservices.unsafe",
+    "version": "6.1.2",
+    "sha256": "5f6a7f53af3465f92beb6da873ebe0e496206c313313b98badee4355a6b25937",
+    "files": [
+      "lib/net462/System.Runtime.CompilerServices.Unsafe.dll"
+    ]
+  },
+  {
+    "name": "system.security.accesscontrol",
+    "version": "6.0.0",
+    "sha256": "a8ec961016cdaf7123c92f9eb451bcff331bb8f8c0f8ef9d8bbd7b24ff42c728",
+    "files": [
+      "lib/net461/System.Security.AccessControl.dll"
+    ]
+  },
+  {
+    "name": "system.security.principal.windows",
+    "version": "5.0.0",
+    "sha256": "081390c25f6f78592b28ada853c24514488a221fe9f9a24efaaf5373643ff3d6",
+    "files": [
+      "lib/net461/System.Security.Principal.Windows.dll"
+    ]
+  },
+  {
+    "name": "system.threading.accesscontrol",
+    "version": "10.0.3",
+    "sha256": "9f4f28238e13c6cc47b789a4a1d5647997747594dfcfd45c1526f9b671cde073",
+    "files": [
+      "lib/net462/System.Threading.AccessControl.dll"
+    ]
+  },
+  {
+    "name": "tools.innosetup",
+    "version": "6.7.3",
+    "sha256": "f780898e402ff80612cc8d9fcb8c6e02932bd1cb4c900ffdaa31f9341cfb49f4",
+    "files": []
+  }
+]
