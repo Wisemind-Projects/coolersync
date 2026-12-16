@@ -3,88 +3,96 @@
 </p>
 
 <h1 align="center">CoolerSync</h1>
-<p align="center">Monitor PC sensors and send live readings to a compatible USB water cooler display.</p>
+<p align="center">Monitor your PC's sensors on Windows and send live readings to a compatible water cooler display.</p>
 
-[**Download CoolerSync for Windows x64 (.exe)**](https://github.com/Wisemind-Projects/coolersync/releases/download/v1.0.0-beta.1/CoolerSync-Setup-1.0.0-beta.1.exe) · [SHA-256 checksum](https://github.com/Wisemind-Projects/coolersync/releases/download/v1.0.0-beta.1/SHA256SUMS.txt)
+[**Download CoolerSync for Windows from GitHub Releases**](https://github.com/Wisemind-Projects/coolersync/releases)
 
-**Windows 10 or 11 (64-bit)** · .NET Framework 4.8 or later · Administrator access
-
-This beta is unsigned. Windows may show an unknown publisher warning. You can [verify the download](https://github.com/Wisemind-Projects/coolersync/blob/v1.0.0-beta.1/README.md#verify-the-download) before opening it.
+You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 or later, and administrator access. The current beta is unsigned, so Windows may show an unknown publisher warning. You can [check the file before running it](#verify-the-download).
 
 ## Download and install
 
-1. **Download the installer** using the link above. On the [release page](https://github.com/Wisemind-Projects/coolersync/releases/tag/v1.0.0-beta.1), you can also expand **Assets** and select **`CoolerSync-Setup-1.0.0-beta.1.exe`**. The source code archives are for developers.
-2. **Close other cooler apps** from the system tray, including AIO Sync. If you just uninstalled one, restart Windows first.
-3. **Open the downloaded file** and approve the Windows administrator prompt. Click **Next**.
-4. **Choose how to start.** To update the display automatically when you sign in, check both **Start CoolerSync in the tray** and **Send readings automatically**. Leave both unchecked for manual use. The desktop shortcut is optional.
-5. **If you see Hardware sensors**, select **Download and install PawnIO 2.2.0** to read more sensors. This needs an internet connection. Setup skips this page if PawnIO is already installed.
-6. Click **Install**, then **Finish**. Open **CoolerSync** from the Start menu if it didn't open automatically.
+1. Choose a version in [Releases](https://github.com/Wisemind-Projects/coolersync/releases) and click **Download CoolerSync**. Betas carry a **Pre-release** label. Under **Assets**, the Windows installer is the `.exe` file.
+2. Quit any other app that sends readings to the cooler, including AIO Sync. Check the system tray near the Windows clock. If you just uninstalled one of these apps, restart Windows first.
+3. Open the downloaded file, approve the Windows administrator prompt and click **Next**.
+4. To have the display update whenever you sign in, select both **Start CoolerSync in the tray** and **Send readings automatically**. For manual use, leave both unchecked. The desktop shortcut is optional.
+5. If the **Hardware sensors** page appears, choose **Download and install PawnIO 2.2.0**. This optional driver helps CoolerSync read temperatures and fan speeds. The download requires internet access. If PawnIO is already installed, you won't see this page.
+6. Click **Install**, then **Finish**. If the dashboard doesn't open, launch **CoolerSync** from the Start menu.
 
 ## Check the display
 
-Look for **8/8 readings** and a compatible USB display. Click **Start sending** if needed. If you see **Stop sending**, CoolerSync is already checking or sending readings. Compare the temperatures on the cooler with the dashboard.
+When you see **8/8 readings** and a compatible USB display, click **Start sending**. If the button already says **Stop sending**, wait for the update count to increase.
 
-If **Choose source** appears, open it and select the matching sensor. If the display is busy, close other apps that use it and restart Windows if needed.
+Compare the temperatures on the cooler with the dashboard. The values should match within a few seconds.
 
-**Tip** — Closing the window keeps CoolerSync running. To quit, right-click the blue drop near the Windows clock and choose **Exit CoolerSync**.
+![CoolerSync dashboard with eight simulated readings and the Start sending button](docs/images/dashboard.png)
 
-![CoolerSync dashboard with simulated readings](docs/images/dashboard.png)
+## If the display isn't updating
 
-## Verify the download
+- **A dash appears instead of a reading.** Open **Settings** to check the selected source. If you skipped PawnIO during setup, you can run the installer again to add it.
+- **The motherboard sensors only have numbers.** Click **Choose source** and compare the values with the *System* or *Motherboard* temperature in your board's utility or BIOS. Channel numbers vary by board. If you can't identify the sensor, leave it unset. You can still use the dashboard.
+- **The USB display is busy.** Quit other apps that use the display. Check which ones start with Windows if the problem comes back after a restart.
 
 <details>
-<summary>Compare the installer with the published SHA-256 checksum</summary>
+<summary>See the sensor menus and find the diagnostic report</summary>
 
-Download [SHA256SUMS.txt](https://github.com/Wisemind-Projects/coolersync/releases/download/v1.0.0-beta.1/SHA256SUMS.txt). Open the folder containing the installer, type `powershell` in the File Explorer address bar and press Enter. Run this command.
+In **Settings**, you can pick a graphics card and change the sensors for CPU temperature, motherboard temperature and fan or pump speed. If a saved sensor disappears, select another source or switch back to **Automatic**.
 
-```powershell
-(Get-FileHash -Algorithm SHA256 .\CoolerSync-Setup-1.0.0-beta.1.exe).Hash
-```
+![Sensor settings with simulated readings](docs/images/settings.png)
 
-Compare the result with the first string in `SHA256SUMS.txt`. Uppercase and lowercase letters are equivalent. If the values differ, do not run the file.
+![Motherboard temperature menu with numbered sensors](docs/images/choose-source.png)
+
+Open **Technical details** to see the detected hardware and the latest packet CoolerSync prepared for the display. **Settings > Export report** saves a JSON file on your PC. Check it for personal details before sharing any part of it. [What the report contains](docs/PRIVACY.md)
 
 </details>
 
 ## Compatibility
 
-| Component | Current scope |
+The dashboard works without a cooler. CoolerSync reads fan and pump speeds but can't change them.
+
+| Hardware | What CoolerSync can read |
 | --- | --- |
-| Processors | Intel and AMD through LibreHardwareMonitor, subject to sensor availability |
-| Graphics | NVIDIA, AMD and Intel when the driver exposes the needed readings |
-| Motherboards | Automatic sensor discovery and manual selection through LibreHardwareMonitor. Sensor names and availability vary by board and firmware |
-| Display | One HID interface with USB ID `AA88:8666`, matching capabilities and the 11-byte protocol |
+| Intel or AMD processor | Temperature, CPU usage and package power |
+| NVIDIA, AMD or Intel graphics | Temperature and GPU usage, when the driver provides both |
+| Motherboard | Board temperature and fan or pump speed. Available sensors depend on the board and firmware. |
+| System memory | Memory usage |
 
-CoolerSync monitors temperatures and speeds without controlling fans or pumps. Windows provides CPU load, memory usage and package power when available. LibreHardwareMonitor discovers processor, motherboard, fan and graphics sensors. The app also checks NVIDIA NVML when automatic detection lacks a complete GPU temperature and load pair. No processor or motherboard model is required.
+CoolerSync can send readings to one display at a time. It checks for a single USB HID interface with ID `AA88:8666` and the expected 11-byte report format.
 
-The USB report requires CPU, GPU and motherboard temperatures, CPU and GPU utilization, memory usage, RPM and CPU package power. A dash means a reading is missing. The monitor keeps showing available readings. Transmission pauses if a sample is incomplete or older than five seconds. The screen may retain previous values. Other cooler models and USB protocols need separate verification.
+The display needs all eight readings. If any value is missing or the sample is more than five seconds old, CoolerSync pauses sending. The cooler may keep showing the last values it received.
 
 <details>
-<summary>Sensor settings and diagnostics</summary>
+<summary>Where the readings come from</summary>
 
-![Settings and manual sensor selection with simulated data](docs/images/settings.png)
-
-If the board exposes only numbered channels, use **Choose source** to open the highlighted list. Compare the readings with the System or Motherboard temperature in the board utility or BIOS. Channel numbers vary. If unsure, keep monitoring without sending. A saved source that disappears needs a new selection.
-
-![Board temperature selection with simulated data](docs/images/choose-source.png)
-
-**Technical details** shows hardware names and the latest calculated packet. **Export report** saves a local JSON file including USB capabilities and conflict status. Review its contents before sharing. See [Privacy](docs/PRIVACY.md).
+Windows provides CPU usage, memory usage and CPU package power when available. CoolerSync uses LibreHardwareMonitor to find sensors. On NVIDIA cards, it also checks NVML if automatic detection can't read both GPU temperature and usage.
 
 </details>
 
 ## Startup and removal
 
-Startup and sending are optional. Setup can add **CoolerSync** to Windows Startup Apps and create an on-demand task with administrator rights. The launcher waits 15 seconds after sign-in. Automatic sending requires three valid samples. Enable only one dashboard at login. Use **Settings → Apps → Startup** in Windows to disable it.
+Closing the window leaves CoolerSync running. To quit, right-click the blue drop near the Windows clock and choose **Exit CoolerSync**.
 
-Closing the dashboard minimizes it to the tray. Right-click the blue droplet and select **Exit CoolerSync** to quit. Uninstall from Windows **Installed apps**. The shared PawnIO driver and per-user preferences remain.
+In Windows, open **Settings > Apps > Startup** to choose whether CoolerSync runs when you sign in. Leave only one cooler app enabled. If CoolerSync isn't listed, run setup again and select **Start CoolerSync in the tray**.
+
+The launcher waits 15 seconds after sign-in, then starts the dashboard through a Windows task with administrator rights. If automatic sending is on, CoolerSync waits for three consecutive sets of valid readings.
+
+To remove CoolerSync, quit it and uninstall it from the Windows app list. Your sensor preferences and the shared PawnIO driver stay on your PC.
+
+## Verify the download
+
+1. In [Releases](https://github.com/Wisemind-Projects/coolersync/releases), open **Assets** for the version you downloaded. Download `SHA256SUMS.txt` from that same release and open it in Notepad.
+2. In File Explorer, open the folder where you saved the installer. Type `powershell` in the address bar and press Enter.
+3. Run the command below. If the folder contains several installers, find yours by its file name under `Path`. Compare its `Hash` with the value beside that same file name in `SHA256SUMS.txt`. Letter case doesn't matter. If the values differ, don't run the installer.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\CoolerSync-Setup-*.exe | Format-List Path, Hash
+```
 
 ## Project
 
-CoolerSync builds on [AIO Sync Beta 3](https://github.com/Wisemind-Projects/aio-sync/tree/v1.0.0-beta.3). The two apps have separate settings. Only one should send readings to a display at a time.
+CoolerSync grew out of [AIO Sync Beta 3](https://github.com/Wisemind-Projects/aio-sync/tree/v1.0.0-beta.3). Each app keeps its own settings.
 
-[Build from source](docs/BUILD.md) · [Windows builds](https://github.com/Wisemind-Projects/coolersync/actions/workflows/build.yml)
+[Build from source](docs/BUILD.md) · [Windows builds](https://github.com/Wisemind-Projects/coolersync/actions/workflows/build.yml) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code signing](docs/SIGNING.md) · [Privacy](docs/PRIVACY.md)
 
-Original CoolerSync source files are released under the [Mozilla Public License 2.0](LICENSE). If you distribute changed versions, keep the covered files available under the MPL.
-
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code signing policy](docs/SIGNING.md) · [Privacy](docs/PRIVACY.md) · [Third-party components](THIRD_PARTY.md) · [License](LICENSE)
+CoolerSync's original code is available under the [Mozilla Public License 2.0](LICENSE). If you distribute a modified version, make the source of the covered files available under the MPL. [Third-party components](THIRD_PARTY.md) keep their own licenses.
 
 CoolerSync is an independent community project. Husky and KaBuM! have no affiliation with the project and do not sponsor or endorse it. All trademarks belong to their respective owners.

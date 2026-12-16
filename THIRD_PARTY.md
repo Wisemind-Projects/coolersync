@@ -1,14 +1,25 @@
 # Third-party components
 
-Original CoolerSync code is covered by the [project license](LICENSE). Each dependency retains its own terms.
+The [CoolerSync license](LICENSE) covers the project's original code. The components below keep their own licenses.
 
-| Component | License and source |
+## Libraries and tools
+
+The [dependency manifest](build/dependencies.json) lists the exact package versions, SHA-256 checksums and files the build extracts. The [library list](Source/notices/Libraries.txt) links each library to its source revision.
+
+| Component | License and notices |
 | --- | --- |
-| LibreHardwareMonitorLib, DiskInfoToolkit, BlackSharp.Core, RAMSPDToolkit-NDD | [MPL 2.0](Source/notices/MPL-2.0.txt). Unmodified libraries, [source commits and package hashes](Source/notices/Libraries.txt) |
-| HidSharp | [Apache 2.0 and upstream notice](Source/notices/HidSharp.2.6.4-LICENSE.txt) |
-| Microsoft runtime libraries | [MIT](Source/notices/System.Security.AccessControl.6.0.0-LICENSE.TXT) and [additional notices](Source/notices) |
-| PawnIO modules embedded in LibreHardwareMonitor | [Upstream notices and LGPL](Source/notices/LibreHardwareMonitor-Notices.txt) |
-| Sora design asset | SIL Open Font License 1.1. [Sora](Source/app/assets/sora-OFL.txt) |
-| Setup toolchain | [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan. Review its [license](https://jrsoftware.org/files/is/license.txt) before building or distributing setup |
+| LibreHardwareMonitorLib, DiskInfoToolkit, BlackSharp.Core and RAMSPDToolkit-NDD | CoolerSync ships these libraries unchanged under the [Mozilla Public License 2.0](Source/notices/MPL-2.0.txt). |
+| HidSharp | [Apache License 2.0 and copyright notice](Source/notices/HidSharp.2.6.4-LICENSE.txt) |
+| Microsoft .NET runtime libraries | [MIT license](Source/notices/System.Security.AccessControl.6.0.0-LICENSE.TXT) and [additional notices](Source/notices) |
+| PawnIO modules in LibreHardwareMonitor | [GNU Lesser General Public License 2.1 and upstream notices](Source/notices/LibreHardwareMonitor-Notices.txt) |
+| Sora typeface | [SIL Open Font License 1.1](Source/app/assets/sora-OFL.txt) |
 
-When requested, setup fetches the unmodified [official PawnIO 2.2.0 installer](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0) directly from upstream. [PawnIO.iss](Source/PawnIO.iss) pins the URL and SHA-256 digest. The driver is a separate Windows installation and retains its upstream signature. Exact package versions, extraction paths and SHA-256 checksums are in [the dependency manifest](build/dependencies.json).
+We use [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan to build the Windows installer. Read the [Inno Setup license](https://jrsoftware.org/files/is/license.txt) before building or distributing the installer.
+
+## Optional PawnIO driver
+
+The PawnIO modules listed above are part of LibreHardwareMonitor. Windows installs the driver separately, so other programs can use it too.
+
+If you choose **Download and install PawnIO** during setup, CoolerSync downloads the [official PawnIO 2.2.0 installer](https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0) from GitHub. Setup checks the file against the SHA-256 checksum in [PawnIO.iss](Source/PawnIO.iss) before it runs. The file keeps its original signature.
+
+Uninstalling CoolerSync leaves the driver in place.
