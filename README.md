@@ -12,7 +12,7 @@ You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 or later, and administra
 ## Download and install
 
 1. Choose a version in [Releases](https://github.com/Wisemind-Projects/coolersync/releases) and click **Download CoolerSync**. Betas carry a **Pre-release** label. Under **Assets**, the Windows installer is the `.exe` file.
-2. Quit any other app that sends readings to the cooler, including AIO Sync. Check the system tray near the Windows clock. If you just uninstalled one of these apps, restart Windows first.
+2. Quit any other app that sends readings to the cooler. Check the system tray near the Windows clock. If you just uninstalled one of these apps, restart Windows first.
 3. Open the downloaded file, approve the Windows administrator prompt and click **Next**.
 4. To have the display update whenever you sign in, select both **Start CoolerSync in the tray** and **Send readings automatically**. For manual use, leave both unchecked. The desktop shortcut is optional.
 5. If the **Hardware sensors** page appears, choose **Download and install PawnIO 2.2.0**. This optional driver helps CoolerSync read temperatures and fan speeds. The download requires internet access. If PawnIO is already installed, you won't see this page.
@@ -88,8 +88,6 @@ Get-FileHash -Algorithm SHA256 .\CoolerSync-Setup-*.exe | Format-List Path, Hash
 ```
 
 ## Project
-
-CoolerSync grew out of [AIO Sync Beta 3](https://github.com/Wisemind-Projects/aio-sync/tree/v1.0.0-beta.3). Each app keeps its own settings.
 
 [Build from source](docs/BUILD.md) · [Windows builds](https://github.com/Wisemind-Projects/coolersync/actions/workflows/build.yml) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Code signing](docs/SIGNING.md) · [Privacy](docs/PRIVACY.md)
 
