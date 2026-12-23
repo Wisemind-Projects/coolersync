@@ -18,6 +18,7 @@ try {
     if ($LASTEXITCODE) { throw 'Rust tests failed.' }
     & cargo build @options --release --bins
     if ($LASTEXITCODE) { throw 'Rust build failed.' }
+    Copy-Item -LiteralPath "$root\experimental\rust\THIRD-PARTY.txt","$root\LICENSE" -Destination "$artifacts\release" -Force
     Write-Host "Preview built at $artifacts\release\coolersync-rust.exe"
 } finally {
     $env:PATH = $originalPath

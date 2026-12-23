@@ -16,6 +16,10 @@ The [dependency manifest](build/dependencies.json) lists the exact package versi
 
 We use [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan to build the Windows installer. Read the [Inno Setup license](https://jrsoftware.org/files/is/license.txt) before building or distributing the installer.
 
+## Experimental Rust dashboard
+
+The preview uses [locked Rust packages](experimental/rust/Cargo.lock) for JSON and timestamp parsing. The [Rust dependency notices](experimental/rust/THIRD-PARTY.txt) accompany the local release binaries. The Windows installer does not include this preview.
+
 ## Optional PawnIO driver
 
 The PawnIO modules listed above are part of LibreHardwareMonitor. Windows installs the driver separately, so other programs can use it too.
