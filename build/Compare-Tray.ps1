@@ -73,11 +73,16 @@ function Get-InstalledSender {
 
 function Restore-InstalledSender {
     $since=[datetime]::UtcNow
-    for ($i=0; $i -lt 20 -and (Get-ScheduledTask -TaskName $taskName -TaskPath '\').State -eq 'Running'; $i++) {
-        Start-Sleep -Milliseconds 250
-    }
-    if (!(Get-Process -Name CoolerSync -ErrorAction SilentlyContinue)) {
-        Start-ScheduledTask -TaskName $taskName -TaskPath '\'
+    try {
+        for ($i=0; $i -lt 20 -and (Get-ScheduledTask -TaskName $taskName -TaskPath '\').State -eq 'Running'; $i++) {
+            Start-Sleep -Milliseconds 250
+        }
+        if (!(Get-Process -Name CoolerSync -ErrorAction SilentlyContinue)) {
+            Start-ScheduledTask -TaskName $taskName -TaskPath '\'
+        }
+    } catch {
+        # The already verified installation can still be launched directly.
+        Write-Warning 'Task Scheduler unavailable. Checking the installed process.'
     }
     $prior=$null
     for ($i=0; $i -lt 50; $i++) {
