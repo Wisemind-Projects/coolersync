@@ -367,6 +367,46 @@ extern "system" {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[link(name = "user32")]
+    extern "system" {
+        fn SendMessageW(hwnd: Handle, msg: u32, w: usize, l: isize) -> isize;
+        fn PeekMessageW(msg: *mut Message, hwnd: Handle, first: u32, last: u32, flags: u32) -> i32;
+    }
+
+    #[test]
+    fn tray_callbacks_and_caption_controls_use_the_live_window() {
+        run_window(true, |hwnd, _| {
+            VIEW.set(Some(View::default()));
+            // SAFETY: all messages target our own offscreen test window. The
+            // test inspects commands without opening a menu or a USB session.
+            unsafe {
+                let mut msg: Message = std::mem::zeroed();
+                for (id, w) in [(0x0112, 0xf020), (0x0010, 0)] {
+                    ShowWindow(hwnd, 4);
+                    ShowWindow(hwnd, 4);
+                    assert_ne!(IsWindowVisible(hwnd), 0);
+                    SendMessageW(hwnd, id, w, 0);
+                    assert_ne!(IsWindow(hwnd), 0);
+                    assert_eq!(IsWindowVisible(hwnd), 0);
+                }
+                for (mouse, action) in [(0x0202, OPEN), (0x0205, MENU)] {
+                    SendMessageW(hwnd, tray::CALLBACK, 1, mouse);
+                    assert_ne!(PeekMessageW(&mut msg, hwnd, COMMAND, COMMAND, 1), 0);
+                    assert_eq!(msg.wparam, action);
+                }
+                SendMessageW(hwnd, tray::CALLBACK, 99, 0x0202);
+                assert_eq!(PeekMessageW(&mut msg, hwnd, COMMAND, COMMAND, 1), 0);
+                MEASURING.set(true);
+                SendMessageW(hwnd, tray::CALLBACK, 1, 0x0205);
+                SendMessageW(hwnd, 0x0202, 0, (420 << 16) | 740);
+                assert_eq!(PeekMessageW(&mut msg, hwnd, COMMAND, COMMAND, 1), 0);
+                MEASURING.set(false);
+            }
+            VIEW.set(None);
+            Ok(())
+        })
+        .unwrap();
+    }
     fn args(list: &[&str]) -> Result<Options, String> {
         options(list.iter().map(OsString::from))
     }

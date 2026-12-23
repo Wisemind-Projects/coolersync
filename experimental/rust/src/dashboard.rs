@@ -110,7 +110,13 @@ fn run_window(
     const WS_EX_TOOLWINDOW: u32 = 0x80;
     const WS_EX_NOACTIVATE: u32 = 0x08000000;
     const SM_XVIRTUALSCREEN: i32 = 76;
+    #[cfg(not(test))]
     let name = wide("CoolerSync.Rust.Monitor");
+    #[cfg(test)]
+    let name = wide(&format!(
+        "CoolerSync.Rust.Test.{:?}",
+        std::thread::current().id()
+    ));
     let title = wide("CoolerSync — Rust preview");
     // SAFETY: class strings and icon stay alive until the class is unregistered.
     // No window or callback is used outside this thread.
