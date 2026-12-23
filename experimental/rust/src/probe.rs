@@ -8,6 +8,7 @@ fn main() -> Result<(), String> {
     monitor.poll();
     sleep(Duration::from_millis(1050));
     let (values, shared) = monitor.poll();
+    let [cpu, board] = monitor.pawnio_status();
     let mut native = vec![];
     let mut imported = vec![];
     let mut missing = vec![];
@@ -22,7 +23,8 @@ fn main() -> Result<(), String> {
         "{}",
         serde_json::json!({
             "native":native, "shared":imported, "missing":missing,
-            "validPacket":packet(values).is_some()
+            "validPacket":packet(values).is_some(),
+            "pawnio":{"intel":cpu,"nct":board}
         })
     );
     Ok(())

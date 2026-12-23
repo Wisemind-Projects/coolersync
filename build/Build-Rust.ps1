@@ -3,6 +3,7 @@
 param()
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+& "$PSScriptRoot\Restore-PawnIO.ps1"
 $manifest = "$root\experimental\rust\Cargo.toml"
 $artifacts = "$root\out\rust"
 $local = "$root\.cache\rust"
@@ -19,6 +20,7 @@ try {
     & cargo build @options --release --bins
     if ($LASTEXITCODE) { throw 'Rust build failed.' }
     Copy-Item -LiteralPath "$root\experimental\rust\THIRD-PARTY.txt","$root\LICENSE" -Destination "$artifacts\release" -Force
+    Copy-Item -LiteralPath "$root\.cache\pawnio\COPYING" -Destination "$artifacts\release\PawnIO-COPYING.txt" -Force
     Write-Host "Preview built at $artifacts\release\coolersync-rust.exe"
 } finally {
     $env:PATH = $originalPath

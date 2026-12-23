@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
-//! A read-only preview. No USB transport, device writes or driver setup.
+//! Sensor monitoring only. No USB transport, fan control or driver setup.
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 compile_error!("CoolerSync requires 64-bit Windows (x86_64).");
 
 pub mod dashboard;
 mod nvml;
+mod pawnio;
 mod shared;
 pub mod windows;
 
@@ -26,6 +27,7 @@ pub const FIELDS: [&str; 8] = [
 pub struct Monitor {
     counters: Counters,
     gpu: Option<nvml::Gpu>,
+    pawn: pawnio::Sensors,
     status: Option<PathBuf>,
 }
 
@@ -45,16 +47,30 @@ impl Monitor {
             return Err("Expected only one option. Use --native or --status PATH.".into());
         }
         Ok(Self {
+            status,
+            ..Self::native()
+        })
+    }
+    pub fn native() -> Self {
+        Self {
             counters: Counters::new(),
             gpu: nvml::Gpu::open(0),
-            status,
-        })
+            pawn: pawnio::Sensors::new(),
+            status: None,
+        }
+    }
+    pub fn pawnio_status(&self) -> [String; 2] {
+        self.pawn.diagnostics()
     }
 
     pub fn poll(&mut self) -> (Values, [bool; 8]) {
         let [cpu, ram, watts] = self.counters.poll();
         let [temp, usage] = self.gpu.as_ref().map_or([None; 2], nvml::Gpu::poll);
-        let native = [None, temp, cpu, ram, None, usage, None, watts];
+        let [package, board, fan] = self.pawn.poll();
+        let native = [package, temp, cpu, ram, board, usage, fan, watts];
+        if native.iter().all(Option::is_some) {
+            return (native, [false; 8]);
+        }
         let imported = self.status.as_deref().and_then(shared::read);
         combine(native, imported)
     }
@@ -72,6 +88,9 @@ fn combine(mut values: Values, imported: Option<shared::Imported>) -> (Values, [
         // Never combine a temperature from one GPU with usage from another.
         let gpu_available = values[1].is_some() || values[5].is_some();
         for i in 0..8 {
+            if i == 7 && values[0].is_some() && !shared[0] && !sample.cpu_is_package_zero {
+                continue;
+            }
             if matches!(i, 1 | 5) && gpu_available {
                 continue;
             }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Read-only Win32 monitor. Polling happens in the message loop, never inside
 //! a foreign callback. Only the eight display values are retained for charts.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io;
 use std::ptr::{null, null_mut};
@@ -19,6 +19,7 @@ const WM_TIMER: u32 = 0x113;
 thread_local! {
     static SAMPLES: RefCell<[Sample; HISTORY]> =
         const { RefCell::new([([None; 8], [false; 8]); HISTORY]) };
+    static COPIED: Cell<bool> = const { Cell::new(false) };
 }
 
 const LABELS: [&str; 8] = [
@@ -61,7 +62,43 @@ fn icon() -> Handle {
 }
 
 pub fn run(mut poll: impl FnMut() -> Sample + 'static) -> Result<(), String> {
+    run_window(false, |hwnd| {
+        display(hwnd, poll(), false)?;
+        Ok(true)
+    })
+    .map_err(|e| e.to_string())
+}
+
+pub type PaintFrame<'a> = dyn FnMut(Sample) -> io::Result<()> + 'a;
+
+/// The caller times a whole frame, including the synchronous paint, and
+/// returns false after its final sample. The window handle stays private.
+pub fn benchmark(mut tick: impl FnMut(&mut PaintFrame<'_>) -> io::Result<bool>) -> io::Result<()> {
+    run_window(true, |hwnd| {
+        // Check each frame outside the timer, including after a display change.
+        // SAFETY: this closure runs on the thread that owns the window.
+        let mut client = Rect(0, 0, 0, 0);
+        unsafe {
+            if IsWindowVisible(hwnd) == 0
+                || !MonitorFromWindow(hwnd, 0).is_null() // MONITOR_DEFAULTTONULL
+                || GetClientRect(hwnd, &mut client) == 0
+                || (client.2, client.3) != (WIDTH, HEIGHT)
+            {
+                return Err(io::Error::other(
+                    "Expected a visible, offscreen 876x450 client",
+                ));
+            }
+        }
+        tick(&mut |sample| display(hwnd, sample, true))
+    })
+}
+
+fn run_window(offscreen: bool, mut tick: impl FnMut(Handle) -> io::Result<bool>) -> io::Result<()> {
     const STYLE: u32 = 0x00ca0000; // Caption, system menu and minimize button.
+    const WS_POPUP: u32 = 0x80000000;
+    const WS_EX_TOOLWINDOW: u32 = 0x80;
+    const WS_EX_NOACTIVATE: u32 = 0x08000000;
+    const SM_XVIRTUALSCREEN: i32 = 76;
     let name = wide("CoolerSync.Rust.Monitor");
     let title = wide("CoolerSync — Rust preview");
     // SAFETY: class strings and icon stay alive until the class is unregistered.
@@ -80,16 +117,23 @@ pub fn run(mut poll: impl FnMut() -> Sample + 'static) -> Result<(), String> {
             name: name.as_ptr(),
         };
         let result = if RegisterClassW(&class) == 0 {
-            Err(io::Error::last_os_error().to_string())
+            Err(io::Error::last_os_error())
         } else {
             let mut size = Rect(0, 0, WIDTH, HEIGHT);
-            AdjustWindowRect(&mut size, STYLE, 0);
+            let (style, extended, x) = if offscreen {
+                // Borderless, with the same client size, left of every monitor.
+                let left = GetSystemMetrics(SM_XVIRTUALSCREEN) - WIDTH - 32;
+                (WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, left)
+            } else {
+                AdjustWindowRect(&mut size, STYLE, 0);
+                (STYLE, 0, i32::MIN)
+            };
             let hwnd = CreateWindowExW(
-                0,
+                extended,
                 name.as_ptr(),
                 title.as_ptr(),
-                STYLE,
-                i32::MIN,
+                style,
+                x,
                 0,
                 size.2 - size.0,
                 size.3 - size.1,
@@ -99,7 +143,7 @@ pub fn run(mut poll: impl FnMut() -> Sample + 'static) -> Result<(), String> {
                 null_mut(),
             );
             let result = if hwnd.is_null() {
-                Err(io::Error::last_os_error().to_string())
+                Err(io::Error::last_os_error())
             } else {
                 // The dark title bar is optional. Load DWM from System32 so
                 // a static SDK import library isn't required for the preview.
@@ -111,7 +155,7 @@ pub fn run(mut poll: impl FnMut() -> Sample + 'static) -> Result<(), String> {
                         set(hwnd, 20, &1, 4);
                     }
                 }
-                let outcome = monitor(hwnd, &mut poll);
+                let outcome = monitor(hwnd, offscreen, &mut tick);
                 if IsWindow(hwnd) != 0 {
                     DestroyWindow(hwnd);
                 }
@@ -127,36 +171,67 @@ pub fn run(mut poll: impl FnMut() -> Sample + 'static) -> Result<(), String> {
     }
 }
 
-fn monitor(hwnd: Handle, poll: &mut impl FnMut() -> Sample) -> Result<(), String> {
-    let first = poll();
+fn display(hwnd: Handle, sample: Sample, synchronous: bool) -> io::Result<()> {
     SAMPLES.with(|samples| {
         let mut data = samples.borrow_mut();
-        data.fill(([None; 8], [false; 8]));
-        data[HISTORY - 1] = first;
+        data.rotate_left(1);
+        data[HISTORY - 1] = sample;
     });
-    // SAFETY: run owns this window and message storage is valid for every call.
+    // SAFETY: the message loop calls us on the thread that owns this window.
+    // Release the sample borrow before UpdateWindow enters window_proc.
     unsafe {
-        if SetTimer(hwnd, TIMER, 1000, null()) == 0 {
-            return Err(io::Error::last_os_error().to_string());
+        if !synchronous {
+            InvalidateRect(hwnd, null(), 0);
+            return Ok(());
         }
-        if !cfg!(test) {
+        COPIED.set(false);
+        if InvalidateRect(hwnd, null(), 0) == 0 || UpdateWindow(hwnd) == 0 {
+            return Err(io::Error::other("Failed to update the benchmark window"));
+        }
+        if GdiFlush() == 0 || !COPIED.get() {
+            return Err(io::Error::other("The benchmark frame was not copied"));
+        }
+    }
+    Ok(())
+}
+
+fn monitor(
+    hwnd: Handle,
+    offscreen: bool,
+    tick: &mut impl FnMut(Handle) -> io::Result<bool>,
+) -> io::Result<()> {
+    const SW_SHOWNOACTIVATE: i32 = 4;
+    SAMPLES.with(|samples| samples.borrow_mut().fill(([None; 8], [false; 8])));
+    // SAFETY: run_window owns this window and message storage is valid for every call.
+    unsafe {
+        if offscreen {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            // STARTUPINFO can override the first ShowWindow with SW_HIDE.
+            if IsWindowVisible(hwnd) == 0 {
+                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+        if !tick(hwnd)? {
+            return Ok(());
+        }
+        if SetTimer(hwnd, TIMER, 1000, null()) == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if !offscreen && !cfg!(test) {
             ShowWindow(hwnd, 5);
         }
         let mut message: Message = std::mem::zeroed();
         loop {
             match GetMessageW(&mut message, null_mut(), 0, 0) {
-                -1 => return Err(io::Error::last_os_error().to_string()),
+                -1 => return Err(io::Error::last_os_error()),
+                0 if offscreen => return Err(io::Error::other("Benchmark interrupted")),
                 0 => return Ok(()),
                 _ => {}
             }
             if message.window == hwnd && message.id == WM_TIMER && message.wparam == TIMER {
-                let next = poll();
-                SAMPLES.with(|samples| {
-                    let mut data = samples.borrow_mut();
-                    data.rotate_left(1);
-                    data[HISTORY - 1] = next;
-                });
-                InvalidateRect(hwnd, null(), 0);
+                if !tick(hwnd)? {
+                    return Ok(());
+                }
             } else {
                 TranslateMessage(&message);
                 DispatchMessageW(&message);
@@ -349,7 +424,7 @@ fn render(dc: Handle, logo: Handle) {
                 SelectObject(buffer, GetStockObject(19)); // DC_PEN
                 SetBkMode(buffer, 1); // TRANSPARENT
                 SAMPLES.with(|samples| Canvas(buffer).draw(logo, &samples.borrow()));
-                BitBlt(dc, 0, 0, WIDTH, HEIGHT, buffer, 0, 0, 0x00cc0020);
+                COPIED.set(BitBlt(dc, 0, 0, WIDTH, HEIGHT, buffer, 0, 0, 0x00cc0020) != 0);
                 SelectObject(buffer, old);
             }
             DeleteObject(bitmap);
@@ -415,6 +490,9 @@ extern "system" {
     fn DestroyIcon(icon: Handle) -> i32;
     fn GetClassLongPtrW(w: Handle, field: i32) -> usize;
     fn AdjustWindowRect(rect: *mut Rect, style: u32, menu: i32) -> i32;
+    fn GetSystemMetrics(index: i32) -> i32;
+    fn MonitorFromWindow(w: Handle, flags: u32) -> Handle;
+    fn GetClientRect(w: Handle, client: *mut Rect) -> i32;
     fn CreateWindowExW(
         ex: u32,
         class: *const u16,
@@ -433,6 +511,7 @@ extern "system" {
     fn ShowWindow(w: Handle, cmd: i32) -> i32;
     fn DestroyWindow(w: Handle) -> i32;
     fn IsWindow(w: Handle) -> i32;
+    fn IsWindowVisible(w: Handle) -> i32;
     fn SetTimer(w: Handle, id: usize, ms: u32, callback: *const c_void) -> usize;
     fn KillTimer(w: Handle, id: usize) -> i32;
     fn GetMessageW(msg: *mut Message, hwnd: Handle, first: u32, last: u32) -> i32;
@@ -440,6 +519,7 @@ extern "system" {
     fn DispatchMessageW(msg: *const Message) -> isize;
     fn PostQuitMessage(code: i32);
     fn InvalidateRect(w: Handle, area: *const Rect, erase: i32) -> i32;
+    fn UpdateWindow(w: Handle) -> i32;
     fn BeginPaint(w: Handle, paint: *mut Paint) -> Handle;
     fn EndPaint(w: Handle, paint: *const Paint) -> i32;
     fn FillRect(dc: Handle, area: *const Rect, brush: Handle) -> i32;
@@ -457,6 +537,7 @@ extern "system" {
 }
 #[link(name = "gdi32")]
 extern "system" {
+    fn GdiFlush() -> i32;
     fn CreateCompatibleDC(dc: Handle) -> Handle;
     fn CreateCompatibleBitmap(dc: Handle, width: i32, height: i32) -> Handle;
     fn SelectObject(dc: Handle, object: Handle) -> Handle;

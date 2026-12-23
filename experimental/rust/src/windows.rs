@@ -34,14 +34,70 @@ extern "system" {
     fn GetSystemTimes(idle: *mut FileTime, kernel: *mut FileTime, user: *mut FileTime) -> i32;
     fn GlobalMemoryStatusEx(memory: *mut MemoryStatus) -> i32;
     fn LoadLibraryExA(name: *const c_char, file: Handle, flags: u32) -> Handle;
+    fn LoadLibraryExW(name: *const u16, file: Handle, flags: u32) -> Handle;
     fn GetProcAddress(module: Handle, name: *const c_char) -> *mut c_void;
     fn FreeLibrary(module: Handle) -> i32;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn RegGetValueW(
+        key: isize,
+        subkey: *const u16,
+        name: *const u16,
+        flags: u32,
+        kind: *mut u32,
+        buffer: *mut c_void,
+        bytes: *mut u32,
+    ) -> i32;
+}
+
+pub(crate) fn machine_string(key: &str, name: &str) -> Option<String> {
+    const HKLM: isize = 0x80000002u32 as i32 as isize;
+    const REG_SZ_ONLY: u32 = 2;
+    let key: Vec<_> = key.encode_utf16().chain([0]).collect();
+    let name: Vec<_> = name.encode_utf16().chain([0]).collect();
+    let mut buf = [0u16; 512];
+    let mut size = std::mem::size_of_val(&buf) as u32;
+    // SAFETY: Both names are terminated and the byte capacity matches the UTF-16 buffer.
+    let code = unsafe {
+        RegGetValueW(
+            HKLM,
+            key.as_ptr(),
+            name.as_ptr(),
+            REG_SZ_ONLY,
+            null_mut(),
+            buf.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if code != 0 || size < 2 {
+        return None;
+    }
+    String::from_utf16(&buf[..size as usize / 2 - 1]).ok()
 }
 
 /// Owns one DLL reference. Keep it alive for as long as any export is used.
 pub(crate) struct SystemLibrary(Handle);
 
 impl SystemLibrary {
+    pub(crate) fn pawn_io() -> Option<Self> {
+        // An elevated monitor must not search PATH or the current directory for this DLL.
+        let root = machine_string(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion",
+            "ProgramFilesDir",
+        )?;
+        if !std::path::Path::new(&root).is_absolute() {
+            return None;
+        }
+        let path: Vec<_> = format!(r"{root}\PawnIO\PawnIOLib.dll")
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        // SAFETY: The absolute path is NUL-terminated. Resolve dependencies only from System32.
+        let module = unsafe { LoadLibraryExW(path.as_ptr(), null_mut(), 0x800) };
+        (!module.is_null()).then_some(Self(module))
+    }
     pub(crate) fn load(name: &CStr) -> Option<Self> {
         const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x800;
         // SAFETY: callers supply constant NUL-terminated ASCII DLL names.
