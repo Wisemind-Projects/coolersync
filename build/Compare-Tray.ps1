@@ -9,6 +9,7 @@ param(
     [switch] $PauseInstalled,
     [switch] $KeepAwake,
     [switch] $Elevate,
+    [ValidatePattern('^[a-f0-9]{32}$')][string] $ResumeFrom,
     [Parameter(DontShow)][ValidatePattern('^[a-f0-9]{32}$')][string] $RunId
 )
 $ErrorActionPreference='Stop'
@@ -17,6 +18,9 @@ if ([bool]$Smoke -eq [bool]$Send -or ($PauseInstalled -and !$Send)) {
     throw 'Choose -Smoke for monitoring only or -Send for real USB writes. Only -Send supports -PauseInstalled.'
 }
 if ($Samples -gt 120 -and $Rounds -ne 1) {throw 'Use -Rounds 1 for a continuous stability run.'}
+if ($ResumeFrom -and (!$Send -or !$PauseInstalled -or $Rounds -ne 1)) {
+    throw 'A shortened C# measurement requires -Send -PauseInstalled -Rounds 1.'
+}
 $root=Split-Path -Parent $PSScriptRoot
 $bench="$root\out\tray-bench"
 $rust="$root\out\rust\release"
@@ -37,6 +41,7 @@ if (!$worker) {
         $arguments=@('-NoProfile','-NonInteractive','-File',('"' + $PSCommandPath + '"'),'-Samples',$Samples,'-Rounds',$Rounds,'-RunId',$RunId,'-Send')
         if ($PauseInstalled) {$arguments+='-PauseInstalled'}
         if ($KeepAwake) {$arguments+='-KeepAwake'}
+        if ($ResumeFrom) {$arguments+=@('-ResumeFrom',$ResumeFrom)}
         $job=Start-Process -FilePath "$PSHOME\pwsh.exe" -ArgumentList $arguments -WindowStyle Hidden -Verb RunAs -PassThru
         $job.WaitForExit()
         if ($job.ExitCode) {
@@ -162,6 +167,54 @@ function Copy-TrayApp([string]$Name,[int]$Round) {
     }
 }
 
+function Read-TrayMetrics([string]$Name,[int]$Round) {
+    $target="$run\$Name-$Round"
+    $rows=@(Import-Csv -LiteralPath "$target\TrayBench.csv")
+    if ($rows.Count -ne $Samples) {throw "$Name incomplete resource samples."}
+    $all=Get-TrayWindow $rows 0 $Samples
+    if ([math]::Abs($all.Seconds/$Samples-1) -gt 0.1) {throw "$Name polling interval outside tolerance."}
+    Get-TrayTrend $rows | Export-Csv "$target\trend.csv"
+    $span=[math]::Min(900,[int][math]::Floor($Samples/2))
+    [pscustomobject]@{
+        Variant=$Name; Round=$Round; Timing=Get-TrayTiming $rows
+        Seconds=$all.Seconds; CpuMs=$all.CpuMs; CpuPct=$all.CpuPct
+        CyclesPerUpdate=$all.CyclesPerUpdate; ResidentMiB=$all.ResidentMiB; PrivateMiB=$all.PrivateMiB
+        Full=$all; First=Get-TrayWindow $rows 0 $span; Last=Get-TrayWindow $rows ($Samples-$span) $span
+    }
+}
+
+function Import-ShortenedTrayRun {
+    # An existing long C# run can end early at a smaller requested sample count.
+    # Never change the earlier worker's CSV or launch an executable from that run.
+    $source="$bench\runs\$ResumeFrom"
+    $start=Get-Content "$source\CSharp-1\start.json" -Raw | ConvertFrom-Json
+    if (!$start.USB -or $start.Variant -ne 'CSharp' -or $start.Expected -le $Samples -or
+        $start.Processors -ne [Environment]::ProcessorCount -or !(Test-Path "$source\paused.txt")) {
+        throw 'Expected an existing longer C# USB run on this host.'
+    }
+    if ((Get-FileHash "$source\Rust-1\coolersync-tray-bench.exe").Hash -ne
+        (Get-FileHash "$run\Rust-1\coolersync-tray-bench.exe").Hash) {
+        throw 'The Rust helper changed since the first run.'
+    }
+    $ResumeFrom | Set-Content "$run\source-run.txt"
+    $clock=[Diagnostics.Stopwatch]::StartNew()
+    while (!(Test-Path "$source\restored.txt")) {
+        if ((Test-Path "$run\stop.request") -or (Test-Path "$source\failure.txt") -or
+            $clock.Elapsed.TotalSeconds -gt 1.1*$Samples+120) {
+            throw 'Previous sender did not restore normally or the continuation was canceled.'
+        }
+        Start-Sleep -Seconds 1
+    }
+    if (!(Test-Path "$source\CSharp-1\stop.request") -or (Test-Path "$source\Rust-1\start.json")) {
+        throw 'Only an intentionally shortened C# run may be continued.'
+    }
+    $rows=@(Get-Content "$source\CSharp-1\TrayBench.csv" -TotalCount ($Samples+1))
+    if ($rows.Count -ne $Samples+1) {throw 'Insufficient recorded C# samples.'}
+    $rows | Set-Content "$run\CSharp-1\TrayBench.csv"
+    Copy-Item -LiteralPath "$source\CSharp-1\start.json" -Destination "$run\CSharp-1"
+    Read-TrayMetrics 'CSharp' 1
+}
+
 function Measure-TrayApp([string]$Name,[int]$Round) {
     $target="$run\$Name-$Round"
     $program=if ($Name -eq 'Rust') {'coolersync-tray-bench.exe'} else {'TrayBench.exe'}
@@ -202,18 +255,7 @@ function Measure-TrayApp([string]$Name,[int]$Round) {
             if ($clock.Elapsed.TotalSeconds-$lastChange -gt 30) {throw "$Name stopped reporting."}
         }
         if ($child.ExitCode) {throw "$Name exited $($child.ExitCode) $($stderr.Result)"}
-        $rows=@(Import-Csv -LiteralPath $csv)
-        if ($rows.Count -ne $Samples) {throw "$Name incomplete resource samples."}
-        $all=Get-TrayWindow $rows 0 $Samples
-        if ([math]::Abs($all.Seconds/$Samples-1) -gt 0.1) {throw "$Name polling interval outside tolerance."}
-        Get-TrayTrend $rows | Export-Csv "$target\trend.csv" -NoTypeInformation
-        $span=[math]::Min(900,[int][math]::Floor($Samples/2))
-        [pscustomobject]@{
-            Variant=$Name; Round=$Round; Timing=Get-TrayTiming $rows
-            Seconds=$all.Seconds; CpuMs=$all.CpuMs; CpuPct=$all.CpuPct
-            CyclesPerUpdate=$all.CyclesPerUpdate; ResidentMiB=$all.ResidentMiB; PrivateMiB=$all.PrivateMiB
-            Full=$all; First=Get-TrayWindow $rows 0 $span; Last=Get-TrayWindow $rows ($Samples-$span) $span
-        }
+        Read-TrayMetrics $Name $Round
     } finally {
         if (!$child.HasExited) { $child.Kill(); $child.WaitForExit() }
         $child.Dispose()
@@ -228,6 +270,7 @@ try {
     if ($PauseInstalled) {
         if (!('CoolerSyncBench.InstalledTray' -as [type])) {Add-Type -Path "$root\experimental\bench\InstalledTray.cs"}
     }
+    if ($ResumeFrom) { $recorded=Import-ShortenedTrayRun }
     if ($Send) {
         # Allow a monitor-only run to finish before reserving the display.
         $quiet=0
@@ -265,7 +308,7 @@ try {
             $order=@('CSharp','Rust')
             if ($round%2 -eq 0) {[array]::Reverse($order)}
             foreach ($name in $order) {
-                $record=Measure-TrayApp $name $round
+                $record=if ($ResumeFrom -and $name -eq 'CSharp') {$recorded} else {Measure-TrayApp $name $round}
                 $record | ConvertTo-Json -Depth 4 | Set-Content "$run\$name-$round\metrics.json"
                 $record
             }
