@@ -18,9 +18,9 @@ namespace CoolerSync {
                     var row = reader.Poll();
                     var watts = (int?)row.Watts;
                     watch.Stop();
-                    Console.WriteLine("{0} {1} {2} {3}",
+                    Console.WriteLine("{0} {1} {2} {3} {4}",
                         watch.Elapsed.TotalMilliseconds.ToString("F6", CultureInfo.InvariantCulture),
-                        Field(row.Cpu), Field(row.Memory), Field(watts));
+                        Field(row.Cpu), Field(row.Memory), Field(watts), reader.LastWasPdh ? "PDH" : "WMI");
                 }
             }
             return 0;

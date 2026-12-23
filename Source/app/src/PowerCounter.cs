@@ -18,6 +18,7 @@ internal sealed class PowerCounter : IDisposable {
     readonly Func<long> clock;
     long previous;
     bool primed, disposed;
+    internal bool LastWasPdh { get; private set; }
 
     internal PowerCounter() : this(new PdhQuery(), WindowsData.ReadPower, Stopwatch.GetTimestamp) {}
     internal PowerCounter(IQuery query, Func<double?> fallback, Func<long> clock) {
@@ -28,20 +29,30 @@ internal sealed class PowerCounter : IDisposable {
 
     internal double? Read() {
         if(disposed)throw new ObjectDisposedException("PowerCounter");
-        if(!query.Collect()) {
-            primed=false;
-            return fallback();
-        }
+        double? watts=null;
+        try { watts=ReadPdh(); }
+        catch(DllNotFoundException) { primed=false; }
+        catch(EntryPointNotFoundException) { primed=false; }
+        catch(BadImageFormatException) { primed=false; }
+        LastWasPdh=watts.HasValue;
+        // WMI failures belong to the caller's existing error handling.
+        return watts ?? fallback();
+    }
+
+    double? ReadPdh() {
+        if(!query.Collect()) { primed=false;return null; }
         long now=clock();
         bool fresh=primed && now>previous && now-previous<=5L*Stopwatch.Frequency;
         previous=now;
         primed=true;
+        if(!fresh)return null;
         uint status;
         double mw;
         // PDH_CSTATUS_VALID_DATA and PDH_CSTATUS_NEW_DATA are both usable.
-        if(fresh && query.TryFormat(out status,out mw) && (status==0 || status==1)
+        if(query.TryFormat(out status,out mw) && (status==0 || status==1)
             && mw>0 && mw<=1000000)return mw/1000.0;
-        return fallback();
+        primed=false;
+        return null;
     }
 
     public void Dispose() {
@@ -74,18 +85,16 @@ internal sealed class PowerCounter : IDisposable {
         public bool Collect() {
             if(!attempted) {
                 attempted=true;
+                IntPtr q;
+                if(PdhOpenQueryW(null,UIntPtr.Zero,out q)!=0)return false;
+                SetHandle(q);
                 try {
-                    IntPtr q;
-                    if(PdhOpenQueryW(null,UIntPtr.Zero,out q)!=0)return false;
-                    SetHandle(q);
                     IntPtr c;
-                    if(PdhAddEnglishCounterW(this,Path,UIntPtr.Zero,out c)!=0) {
-                        Dispose();
-                        return false;
-                    }
+                    if(PdhAddEnglishCounterW(this,Path,UIntPtr.Zero,out c)!=0)return false;
                     counter=c;
-                } catch(DllNotFoundException) { return false; }
-                  catch(EntryPointNotFoundException) { Dispose();return false; }
+                } finally {
+                    if(counter==IntPtr.Zero)Dispose();
+                }
             }
             return counter!=IntPtr.Zero && PdhCollectQueryData(this)==0;
         }

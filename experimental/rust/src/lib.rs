@@ -60,9 +60,15 @@ impl Monitor {
     }
 }
 
-fn combine(mut values: Values, imported: Option<Values>) -> (Values, [bool; 8]) {
+fn combine(mut values: Values, imported: Option<shared::Imported>) -> (Values, [bool; 8]) {
     let mut shared = [false; 8];
-    if let Some(other) = imported {
+    if let Some(sample) = imported {
+        let other = sample.values;
+        // RAPL only measures package 0. When importing another socket's
+        // temperature, only its verified, shared wattage may accompany it.
+        if values[0].is_none() && other[0].is_some() && !sample.cpu_is_package_zero {
+            values[7] = None;
+        }
         // Never combine a temperature from one GPU with usage from another.
         let gpu_available = values[1].is_some() || values[5].is_some();
         for i in 0..8 {
@@ -130,7 +136,13 @@ mod tests {
             None,
             Some(32),
         ];
-        let (row, flags) = combine(native, Some([Some(40); 8]));
+        let (row, flags) = combine(
+            native,
+            Some(shared::Imported {
+                values: [Some(40); 8],
+                cpu_is_package_zero: true,
+            }),
+        );
         assert_eq!(
             row,
             [

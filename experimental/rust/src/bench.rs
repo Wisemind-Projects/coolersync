@@ -23,7 +23,7 @@ fn main() -> io::Result<()> {
                 None => write!(output, " -")?,
             }
         }
-        writeln!(output)?;
+        writeln!(output, " PDH")?;
         output.flush()?;
     }
     Ok(())

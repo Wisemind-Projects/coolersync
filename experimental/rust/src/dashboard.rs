@@ -41,7 +41,9 @@ fn icon() -> Handle {
     let ico = include_bytes!("../../../Source/app/assets/CoolerSync-Icon.ico");
     // Each ICO directory entry gives the size and offset of a single image.
     for entry in ico[6..]
-        .chunks_exact(16)
+        .as_chunks::<16>()
+        .0
+        .iter()
         .take(u16::from_le_bytes([ico[4], ico[5]]) as usize)
     {
         if entry[..2] == [32, 32] {
@@ -103,7 +105,8 @@ pub fn run(mut poll: impl FnMut() -> Sample + 'static) -> Result<(), String> {
                 // a static SDK import library isn't required for the preview.
                 if let Some(module) = crate::windows::SystemLibrary::load(c"dwmapi.dll") {
                     if let Some(symbol) = module.symbol(c"DwmSetWindowAttribute") {
-                        type SetAttribute = unsafe extern "system" fn(Handle,u32,*const i32,u32)->i32;
+                        type SetAttribute =
+                            unsafe extern "system" fn(Handle, u32, *const i32, u32) -> i32;
                         let set = std::mem::transmute::<Handle, SetAttribute>(symbol);
                         set(hwnd, 20, &1, 4);
                     }

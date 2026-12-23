@@ -32,6 +32,7 @@ internal sealed class WindowsCounters : IDisposable {
     [DllImport("kernel32.dll")]static extern bool GlobalMemoryStatusEx([In,Out] Memory m);
     ulong prevTotal,prevIdle;
     readonly PowerCounter package;
+    internal bool LastWasPdh {get{return package!=null && package.LastWasPdh;}}
     internal WindowsCounters(bool usePdh=true){
         if(usePdh)package=new PowerCounter();
     }

@@ -5,7 +5,13 @@ use serde_json::Value;
 use std::{fs::File, io::Read, path::Path};
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};
 
-pub fn read(path: &Path) -> Option<Values> {
+#[derive(Debug, PartialEq)]
+pub(super) struct Imported {
+    pub values: Values,
+    pub cpu_is_package_zero: bool,
+}
+
+pub(super) fn read(path: &Path) -> Option<Imported> {
     const LIMIT: u64 = 1 << 20;
     let mut data = Vec::new();
     File::open(path)
@@ -20,7 +26,22 @@ pub fn read(path: &Path) -> Option<Values> {
     decode(&root, OffsetDateTime::now_utc())
 }
 
-fn decode(root: &Value, now: OffsetDateTime) -> Option<Values> {
+fn source_device<'a>(hardware: &'a Value, field: &str, kind: &str) -> Option<&'a str> {
+    let id = hardware["Sources"][field]
+        .as_str()
+        .filter(|s| !s.is_empty())?;
+    let mut sensors = hardware["Sensors"]
+        .as_array()?
+        .iter()
+        .filter(|s| s["Id"] == id);
+    let sensor = sensors.next()?;
+    if sensors.next().is_some() || sensor["Kind"] != kind {
+        return None;
+    }
+    sensor["Device"].as_str().filter(|s| !s.trim().is_empty())
+}
+
+fn decode(root: &Value, now: OffsetDateTime) -> Option<Imported> {
     let info = root.get("sample")?.get("T")?;
     if info["synthetic"] != false || info["source"] != "CoolerSync / sensors" {
         return None;
@@ -43,10 +64,30 @@ fn decode(root: &Value, now: OffsetDateTime) -> Option<Values> {
         1..=29999,
         0..=1000,
     ];
-    Some(std::array::from_fn(|i| {
+    let mut values: Values = std::array::from_fn(|i| {
         let value = u32::try_from(info[FIELDS[i]].as_u64()?).ok()?;
         ranges[i].contains(&value).then_some(value)
-    }))
+    });
+
+    // C# can select a CPU by sensor ID. Package 0 is the only socket
+    // represented by the Windows energy counter on both sides.
+    let hardware = &root["sample"]["Hardware"];
+    let cpu = source_device(hardware, "cpuTempC", "cpu");
+    let cpu_is_package_zero = cpu.is_some_and(|device| device.ends_with("/0"));
+    if values[0].is_some() && values[7].is_some() {
+        let paired = if hardware["Sources"]["cpuPowerW"] == "Windows/RAPL_Package0_PKG" {
+            cpu_is_package_zero
+        } else {
+            cpu.is_some() && source_device(hardware, "cpuPowerW", "power") == cpu
+        };
+        if !paired {
+            values[7] = None;
+        }
+    }
+    Some(Imported {
+        values,
+        cpu_is_package_zero,
+    })
 }
 
 #[cfg(test)]
@@ -63,7 +104,10 @@ mod tests {
         let now = OffsetDateTime::parse("2026-01-01T00:00:00.1234567Z", &Rfc3339).unwrap();
         assert_eq!(
             decode(&root, now + Duration::seconds(5)),
-            Some([Some(42), None, None, Some(0), None, None, None, None])
+            Some(Imported {
+                values: [Some(42), None, None, Some(0), None, None, None, None],
+                cpu_is_package_zero: false,
+            })
         );
         assert!(decode(&root, now + Duration::milliseconds(5001)).is_none());
         assert!(decode(&root, now - Duration::milliseconds(1)).is_none());
@@ -73,5 +117,41 @@ mod tests {
         root["sample"]["T"]["source"] = json!("other");
         assert!(decode(&root, now).is_none());
         assert!(decode(&json!({"sample":null}), now).is_none());
+    }
+
+    #[test]
+    fn pair_package_power_with_the_selected_temperature_source() {
+        let now = OffsetDateTime::parse("2026-01-01T00:00:00Z", &Rfc3339).unwrap();
+        let mut root = json!({"sample":{
+            "T":{"capturedUtc":"2026-01-01T00:00:00Z","synthetic":false,
+                "source":"CoolerSync / sensors","cpuTempC":42,"cpuPowerW":65},
+            "Hardware":{
+                "Sources":{"cpuTempC":"second","cpuPowerW":"power"},
+                "Sensors":[
+                    {"Id":"first","Kind":"cpu","Device":"/intelcpu/0"},
+                    {"Id":"second","Kind":"cpu","Device":"/intelcpu/1"},
+                    {"Id":"power","Kind":"power","Device":"/intelcpu/1"}
+                ]
+            }
+        }});
+        let mut native = [None; 8];
+        native[7] = Some(29);
+        let check = |root: &Value, native: Values| {
+            let (row, flags) = crate::combine(native, decode(root, now));
+            assert_eq!(row[0], Some(42));
+            (row[7], flags[7])
+        };
+        assert_eq!(check(&root, native), (Some(65), true));
+        root["sample"]["Hardware"]["Sources"]["cpuPowerW"] = json!("Windows/RAPL_Package0_PKG");
+        assert_eq!(check(&root, native), (None, false));
+        root["sample"]["Hardware"]["Sources"]["cpuTempC"] = json!("first");
+        assert_eq!(check(&root, native), (Some(29), false));
+        assert_eq!(check(&root, [None; 8]), (Some(65), true));
+        root["sample"]["Hardware"]["Sources"]["cpuPowerW"] = json!("power");
+        assert_eq!(check(&root, [None; 8]), (None, false));
+        root["sample"]["Hardware"]["Sources"]["cpuTempC"] = json!("unknown");
+        assert_eq!(check(&root, native), (None, false));
+        root["sample"]["Hardware"] = Value::Null;
+        assert_eq!(check(&root, native), (None, false));
     }
 }
