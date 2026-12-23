@@ -197,6 +197,15 @@ try {
         if (!('CoolerSyncBench.InstalledTray' -as [type])) {Add-Type -Path "$root\experimental\bench\InstalledTray.cs"}
     }
     if ($Send) {
+        # Allow a monitor-only run to finish before reserving the display.
+        $quiet=0
+        for ($i=0; $i -lt 180 -and $quiet -lt 6; $i++) {
+            if (Get-Process -Name TrayBench,coolersync-tray-bench -ErrorAction SilentlyContinue) {
+                $quiet=0
+            } else { $quiet++ }
+            Start-Sleep -Milliseconds 500
+        }
+        if ($quiet -lt 6) {throw 'Another tray measurement is still active.'}
         $probe=& "$rust\coolersync-probe.exe" --native | ConvertFrom-Json
         if ($LASTEXITCODE -or $probe.native.Count -ne 8 -or $probe.shared.Count -or !$probe.validPacket) {
             throw 'Eight independent readings are required before handoff.'
