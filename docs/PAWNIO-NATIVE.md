@@ -1,4 +1,6 @@
-# Native PawnIO preview
+# Native PawnIO preview at `4cf34cf`
+
+This report describes the earlier monitor-only build. See [USB and tray mode](USB-TRAY.md) for the current sender, controls and measurements.
 
 This Windows x64 preview reads eight fields directly on the tested machine. It can run with the C# application closed. It draws a dashboard. The probe and benchmark also check packet encoding. It never sends a USB report, adjusts fan speed, installs a driver or changes startup settings.
 
