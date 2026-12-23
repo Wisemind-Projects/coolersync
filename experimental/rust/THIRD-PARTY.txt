@@ -1,3 +1,9 @@
+PawnIO.Modules 0.2.2 (IntelMSR.bin and LpcIO.bin)
+Copyright (C) 2023, 2025 namazso <admin@namazso.eu>
+GNU Lesser General Public License, version 2.1 or later.
+See PawnIO-COPYING.txt and https://github.com/namazso/PawnIO.Modules/tree/0.2.2
+The modules are unmodified. Rebuild instructions are in docs/PAWNIO-NATIVE.md.
+
 powerfmt-0.2.1
 
 Copyright (c) 2023 Jacob Pratt et al.

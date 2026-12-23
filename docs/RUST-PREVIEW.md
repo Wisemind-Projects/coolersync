@@ -1,4 +1,6 @@
-# CoolerSync Rust preview
+# First Rust preview and Windows counter comparison
+
+This report describes the earlier five-sensor build at `b3ba9a2`. For the current eight-sensor build, its administrator requirements and the full dashboard measurements, see [Native PawnIO preview](PAWNIO-NATIVE.md).
 
 This branch contains two Windows x64 monitors. The regular C# dashboard uses a persistent Windows Performance Data Helper (PDH) query for CPU package power. The Rust preview is a separate, read-only desktop application. Neither build script installs an application or sends a USB report.
 
