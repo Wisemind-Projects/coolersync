@@ -39,6 +39,7 @@ if (!$worker) {
     }
 }
 if (!$admin -and !$Smoke) { throw 'The worker requires administrator access.' }
+. "$PSScriptRoot\ProcessCycles.ps1"
 
 function Get-FrameStats([object[]] $Frames) {
     $times = @($Frames | ForEach-Object { [double]::Parse($_.ms, [cultureinfo]::InvariantCulture) } | Sort-Object)
@@ -89,12 +90,14 @@ function Measure-Dashboard([string]$Name, [int]$Round) {
                 if ($count -eq 0 -and $memory.Count -eq 0) {
                     # The flushed header marks the end of the third warm-up.
                     $initial=$child.TotalProcessorTime.TotalMilliseconds
+                    $initialCycles=[CoolerSyncBench.Cpu]::Read($child.Handle)
                     $startMs=$clock.Elapsed.TotalMilliseconds
                     $memory.Add($child.WorkingSet64 / 1MB)
                 } else {
                     $count++
                     $memory.Add($child.WorkingSet64 / 1MB)
                     $cpu=$child.TotalProcessorTime.TotalMilliseconds - $initial
+                    $cycles=[CoolerSyncBench.Cpu]::Read($child.Handle) - $initialCycles
                     $wall=$clock.Elapsed.TotalMilliseconds - $startMs
                 }
             }
@@ -109,6 +112,7 @@ function Measure-Dashboard([string]$Name, [int]$Round) {
             Seconds=[math]::Round($wall / 1000,3)
             CpuMs=[math]::Round($cpu,3)
             CpuPct=[math]::Round(100*$cpu/$wall/[Environment]::ProcessorCount,4)
+            CyclesPerFrame=[math]::Round($cycles/$Samples)
             ResidentMiB=[math]::Round(($memory|Measure-Object -Average).Average,3)
             HelperBytes=(Get-Item -LiteralPath "$target\$program").Length
         }
@@ -142,6 +146,7 @@ try {
         [pscustomobject]@{
             Variant=$name; Timing=Get-FrameStats $frames
             CpuPct=[Math]::Round(0.1*$cpu/$seconds/[Environment]::ProcessorCount,4)
+            CyclesPerFrame=[Math]::Round(($subset.CyclesPerFrame|Measure-Object -Average).Average)
             ResidentMiB=[Math]::Round(($subset.ResidentMiB|Measure-Object -Average).Average,3)
         }
     }

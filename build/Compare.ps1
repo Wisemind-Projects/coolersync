@@ -13,23 +13,7 @@ $run = (New-Item -ItemType Directory -Path (Join-Path $bin (Get-Date -Format 'yy
 $revision = git -C $root rev-parse --short HEAD
 if (git -C $root status --porcelain --untracked-files=no) { $revision += '-modified' }
 $invariant = [Globalization.CultureInfo]::InvariantCulture
-if (!('CoolerSyncBench.Cpu' -as [type])) {
-    Add-Type -TypeDefinition @'
-using System;
-using System.Runtime.InteropServices;
-namespace CoolerSyncBench {
-    public static class Cpu {
-        [DllImport("kernel32.dll",SetLastError=true)]
-        static extern bool QueryProcessCycleTime(IntPtr process,out ulong cycles);
-        public static ulong Read(IntPtr process) {
-            ulong n;
-            if(!QueryProcessCycleTime(process,out n))throw new System.ComponentModel.Win32Exception();
-            return n;
-        }
-    }
-}
-'@
-}
+. "$PSScriptRoot\ProcessCycles.ps1"
 
 function Build-CounterProbe([string] $Name) {
     if ($Name -eq 'Rust') {
