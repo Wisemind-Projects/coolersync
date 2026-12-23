@@ -1,18 +1,30 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Sensor monitoring only. No USB transport, fan control or driver setup.
+//! Native sensor monitoring and opt-in output to one supported HID display.
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 compile_error!("CoolerSync requires 64-bit Windows (x86_64).");
 
 pub mod dashboard;
+mod hid;
 mod nvml;
 mod pawnio;
 mod shared;
 pub mod windows;
 
-use std::{env, path::PathBuf};
+use std::{env, ffi::OsString, path::PathBuf, time::Instant};
 use windows::Counters;
 
 pub type Values = [Option<u32>; 8];
+pub(crate) struct NativeSample {
+    started: Instant,
+    values: Values,
+    shared: [bool; 8],
+}
+
+/// Verify the display profile and conflicts without reserving it or writing.
+pub fn inspect_display() -> Result<(), &'static str> {
+    hid::inspect()
+}
+
 pub const FIELDS: [&str; 8] = [
     "cpuTempC",
     "gpuTempC",
@@ -33,7 +45,10 @@ pub struct Monitor {
 
 impl Monitor {
     pub fn from_args() -> Result<Self, String> {
-        let mut args = env::args_os().skip(1);
+        Self::from_options(env::args_os().skip(1))
+    }
+
+    fn from_options(mut args: impl Iterator<Item = OsString>) -> Result<Self, String> {
         let status = match args.next() {
             None => env::var_os("ProgramFiles")
                 .map(|root| PathBuf::from(root).join("CoolerSync").join("status.json")),
@@ -103,7 +118,7 @@ fn combine(mut values: Values, imported: Option<shared::Imported>) -> (Values, [
     (values, shared)
 }
 
-/// Protocol parity check only. A packet preview is never sent to hardware.
+/// Encoding does not authorize transmission. Only the live monitor owns a sender.
 pub fn packet(values: Values) -> Option<[u8; 11]> {
     let mut bytes = [0u8; 11];
     for (i, limit) in [255, 255, 100, 100, 255, 100, 65535, 65535]

@@ -3,8 +3,7 @@
 use coolersync::dashboard;
 
 fn main() {
-    let result = coolersync::Monitor::from_args()
-        .and_then(|mut monitor| dashboard::run(move || monitor.poll()));
+    let result = dashboard::launch();
     if let Err(error) = result {
         #[link(name = "user32")]
         extern "system" {

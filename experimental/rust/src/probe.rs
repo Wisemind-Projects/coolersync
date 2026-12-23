@@ -4,6 +4,11 @@ use coolersync::{packet, Monitor, FIELDS};
 use std::{thread::sleep, time::Duration};
 
 fn main() -> Result<(), String> {
+    if std::env::args_os().skip(1).eq(["--check-usb"]) {
+        coolersync::inspect_display()?;
+        println!("Compatible HID display");
+        return Ok(());
+    }
     let mut monitor = Monitor::from_args()?;
     monitor.poll();
     sleep(Duration::from_millis(1050));

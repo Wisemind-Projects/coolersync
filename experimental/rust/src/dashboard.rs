@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Read-only Win32 monitor. Polling happens in the message loop, never inside
+//! Win32 monitor. Polling happens in the message loop, never inside
 //! a foreign callback. Only the eight display values are retained for charts.
+mod application;
+mod tray;
+pub use application::{launch, measure_tray, TrayFrame};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io;
@@ -61,10 +64,13 @@ fn icon() -> Handle {
     null_mut()
 }
 
-pub fn run(mut poll: impl FnMut() -> Sample + 'static) -> Result<(), String> {
-    run_window(false, |hwnd| {
-        display(hwnd, poll(), false)?;
-        Ok(true)
+#[cfg(test)]
+fn run(mut poll: impl FnMut() -> Sample + 'static) -> Result<(), String> {
+    run_window(false, |hwnd, _| {
+        monitor(hwnd, false, &mut |hwnd| {
+            display(hwnd, poll(), false)?;
+            Ok(true)
+        })
     })
     .map_err(|e| e.to_string())
 }
@@ -74,26 +80,31 @@ pub type PaintFrame<'a> = dyn FnMut(Sample) -> io::Result<()> + 'a;
 /// The caller times a whole frame, including the synchronous paint, and
 /// returns false after its final sample. The window handle stays private.
 pub fn benchmark(mut tick: impl FnMut(&mut PaintFrame<'_>) -> io::Result<bool>) -> io::Result<()> {
-    run_window(true, |hwnd| {
-        // Check each frame outside the timer, including after a display change.
-        // SAFETY: this closure runs on the thread that owns the window.
-        let mut client = Rect(0, 0, 0, 0);
-        unsafe {
-            if IsWindowVisible(hwnd) == 0
+    run_window(true, |hwnd, _| {
+        monitor(hwnd, true, &mut |hwnd| {
+            // Check each frame outside the timer, including after a display change.
+            // SAFETY: this closure runs on the thread that owns the window.
+            let mut client = Rect(0, 0, 0, 0);
+            unsafe {
+                if IsWindowVisible(hwnd) == 0
                 || !MonitorFromWindow(hwnd, 0).is_null() // MONITOR_DEFAULTTONULL
                 || GetClientRect(hwnd, &mut client) == 0
                 || (client.2, client.3) != (WIDTH, HEIGHT)
-            {
-                return Err(io::Error::other(
-                    "Expected a visible, offscreen 876x450 client",
-                ));
+                {
+                    return Err(io::Error::other(
+                        "Expected a visible, offscreen 876x450 client",
+                    ));
+                }
             }
-        }
-        tick(&mut |sample| display(hwnd, sample, true))
+            tick(&mut |sample| display(hwnd, sample, true))
+        })
     })
 }
 
-fn run_window(offscreen: bool, mut tick: impl FnMut(Handle) -> io::Result<bool>) -> io::Result<()> {
+fn run_window(
+    offscreen: bool,
+    body: impl FnOnce(Handle, Handle) -> io::Result<()>,
+) -> io::Result<()> {
     const STYLE: u32 = 0x00ca0000; // Caption, system menu and minimize button.
     const WS_POPUP: u32 = 0x80000000;
     const WS_EX_TOOLWINDOW: u32 = 0x80;
@@ -155,7 +166,7 @@ fn run_window(offscreen: bool, mut tick: impl FnMut(Handle) -> io::Result<bool>)
                         set(hwnd, 20, &1, 4);
                     }
                 }
-                let outcome = monitor(hwnd, offscreen, &mut tick);
+                let outcome = body(hwnd, class.icon);
                 if IsWindow(hwnd) != 0 {
                     DestroyWindow(hwnd);
                 }
@@ -181,7 +192,9 @@ fn display(hwnd: Handle, sample: Sample, synchronous: bool) -> io::Result<()> {
     // Release the sample borrow before UpdateWindow enters window_proc.
     unsafe {
         if !synchronous {
-            InvalidateRect(hwnd, null(), 0);
+            if IsWindowVisible(hwnd) != 0 {
+                InvalidateRect(hwnd, null(), 0);
+            }
             return Ok(());
         }
         COPIED.set(false);
@@ -257,6 +270,9 @@ fn hidden_window_polls_and_closes() {
 unsafe extern "system" fn window_proc(hwnd: Handle, msg: u32, w: usize, l: isize) -> isize {
     // SAFETY: Windows supplies the parameters; the callback never dereferences lParam.
     unsafe {
+        if application::route(hwnd, msg, w, l) {
+            return 0;
+        }
         match msg {
             0x0002 => {
                 // WM_DESTROY
@@ -397,14 +413,7 @@ impl Canvas {
             self.fill(Rect(x + 16, y + 136, x + 22, y + 142), color);
             self.text(x + 30, y + 129, &small, color, origin);
         }
-        self.text(
-            20,
-            415,
-            &small,
-            MUTED,
-            "Last 60 samples   ·   Shared readings come from CoolerSync",
-        );
-        self.text(664, 415, &small, MUTED, "Read only   ·   USB output off");
+        application::footer(self, &small);
     }
 }
 
