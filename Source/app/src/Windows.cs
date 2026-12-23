@@ -1,19 +1,9 @@
 ﻿// SPDX-License-Identifier: MPL-2.0
 using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading;
 namespace CoolerSync {
-public partial class WindowsData : IDisposable {
-    [DllImport("kernel32.dll")]static extern bool GetSystemTimes(out ulong idle,out ulong kernel,out ulong user);
-    [StructLayout(LayoutKind.Sequential)]class Memory {public uint length=64,load;public ulong total,avail,tp,ap,tv,av,ext;}
-    [DllImport("kernel32.dll")]static extern bool GlobalMemoryStatusEx([In,Out] Memory m);
-    ulong prevTotal,prevIdle;
+public partial class WindowsData {
     public static double? ConvertPower(string name,ulong? mw) {
         return name=="RAPL_Package0_PKG" && mw.HasValue && mw>0 && mw<=1000000?(double?)(mw.Value/1000.0):null;
     }
@@ -27,10 +17,27 @@ public partial class WindowsData : IDisposable {
         }
         return null;
     }
-    public Sample Sample(string fanKey){return Sample(new Preferences(),fanKey=="system"?1:0);}
-    public Sample Sample(Preferences options,int channel){
+}
+
+internal struct WindowsReading {
+    internal DateTime Start;
+    internal int? Cpu, Memory;
+    internal double? Watts;
+}
+
+// The benchmark calls the same Windows-only stage as the dashboard.
+internal sealed class WindowsCounters : IDisposable {
+    [DllImport("kernel32.dll")]static extern bool GetSystemTimes(out ulong idle,out ulong kernel,out ulong user);
+    [StructLayout(LayoutKind.Sequential)]class Memory {public uint length=64,load;public ulong total,avail,tp,ap,tv,av,ext;}
+    [DllImport("kernel32.dll")]static extern bool GlobalMemoryStatusEx([In,Out] Memory m);
+    ulong prevTotal,prevIdle;
+    readonly PowerCounter package;
+    internal WindowsCounters(bool usePdh=true){
+        if(usePdh)package=new PowerCounter();
+    }
+    internal WindowsReading Poll(){
         DateTime start=DateTime.UtcNow;double? power=null;
-        try {power=ReadPower();}catch(Exception){power=null;}
+        try {power=package==null?WindowsData.ReadPower():package.Read();}catch(Exception){power=null;}
         if((DateTime.UtcNow-start).TotalSeconds>5)power=null;
         var mem=new Memory();
         int? ram=GlobalMemoryStatusEx(mem)&&mem.load<=100?(int?)mem.load:null,cpu=null;
@@ -41,7 +48,8 @@ public partial class WindowsData : IDisposable {
                 cpu=(int)Math.Round(100.0*(1-(double)(idle-prevIdle)/(total-prevTotal)));
             prevIdle=idle;prevTotal=total;
         }
-        return NativeSample(start,cpu,ram,power,options,channel);
+        return new WindowsReading{Start=start,Cpu=cpu,Memory=ram,Watts=power};
     }
+    public void Dispose(){if(package!=null)package.Dispose();}
 }
 }

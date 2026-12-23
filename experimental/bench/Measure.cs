@@ -2,35 +2,25 @@
 using System;
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 
+[assembly:DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 namespace CoolerSync {
-    // Stand in for the hardware tree after the last Windows counter is sampled.
-    public sealed class Preferences {}
-    public sealed class Sample {
-        public int? Cpu, Memory, Watts;
-    }
-    public partial class WindowsData {
-        Sample NativeSample(DateTime start, int? cpu, int? ram, double? power, Preferences options, int channel) {
-            return new Sample {Cpu=cpu, Memory=ram, Watts=(int?)power};
-        }
-        public void Dispose() {}
-    }
-
     static class Measure {
         static string Field(int? value) {
             return value.HasValue ? value.Value.ToString(CultureInfo.InvariantCulture) : "-";
         }
-        static int Main() {
-            using (var reader = new WindowsData()) {
-                var options = new Preferences();
+        static int Main(string[] args) {
+            using (var reader = new WindowsCounters(Array.IndexOf(args, "--wmi") < 0)) {
                 var watch = new Stopwatch();
                 while (Console.ReadLine() == "poll") {
                     watch.Restart();
-                    var row = reader.Sample(options, 0);
+                    var row = reader.Poll();
+                    var watts = (int?)row.Watts;
                     watch.Stop();
                     Console.WriteLine("{0} {1} {2} {3}",
                         watch.Elapsed.TotalMilliseconds.ToString("F6", CultureInfo.InvariantCulture),
-                        Field(row.Cpu), Field(row.Memory), Field(row.Watts));
+                        Field(row.Cpu), Field(row.Memory), Field(watts));
                 }
             }
             return 0;

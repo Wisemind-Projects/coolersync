@@ -17,7 +17,8 @@ public class Sample {
     public bool Complete { get {return Frame!=null;} }
     public bool Fresh { get {double s=(DateTime.UtcNow-Time).TotalSeconds;return s>=0&&s<=5;} }
 }
-public partial class WindowsData {
+public partial class WindowsData : IDisposable {
+    readonly WindowsCounters counters=new WindowsCounters();
     readonly MonitorTree tree=new MonitorTree();
     readonly Nvidia gpu=new Nvidia();
     string cpuModel,boardModel;
@@ -47,6 +48,11 @@ public partial class WindowsData {
         identified=true;
     }
     internal const string Origin="CoolerSync / sensors";
+    public Sample Sample(string fanKey){return Sample(new Preferences(),fanKey=="system"?1:0);}
+    public Sample Sample(Preferences options,int channel){
+        var row=counters.Poll();
+        return NativeSample(row.Start,row.Cpu,row.Memory,row.Watts,options,channel);
+    }
     Sample NativeSample(DateTime start,int? load,int? ram,double? power,Preferences options,int channel){
         var s=new Sample {Time=start};
         var t=s.T;var inv=s.Hardware;
@@ -77,7 +83,7 @@ public partial class WindowsData {
         else {s.Frame=Protocol.Hex(Protocol.Encode(t));s.Status="All sensors available";}
         return s;
     }
-    public void Dispose(){tree.Dispose();gpu.Dispose();}
+    public void Dispose(){counters.Dispose();tree.Dispose();gpu.Dispose();}
 }
 internal static partial class Test {
     sealed class FakePort:ITransport {
@@ -92,6 +98,7 @@ internal static partial class Test {
     static void Check(bool ok,string desc){if(!ok)throw new Exception(desc);Console.WriteLine("OK  "+desc);}
     internal static void Run(){
         Compatibility();
+        PowerCounterTests();
         Check(WindowsData.ConvertPower("RAPL_Package0_PKG",57212)==57.212 && !WindowsData.ConvertPower("_Total",50200).HasValue,"Power source and unit conversion");
         var t=new Telemetry{synthetic=true,cpuTempC=51,gpuTempC=42,cpuLoadPercent=66,memoryLoadPercent=48,boardTempC=40,gpuLoadPercent=4,fanRpm=1215,cpuPowerW=34};
         Check(Protocol.Hex(Protocol.Encode(t))=="00 33 2A 42 30 28 04 04 BF 00 22","Recorded 11-byte HID test vector");

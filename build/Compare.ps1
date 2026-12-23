@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Original')][string[]] $Variant = @('Original'),
+    [ValidateSet('Original','Optimized')][string[]] $Variant = @('Original','Optimized'),
     [ValidateRange(5, 600)][int] $Samples = 30,
     [ValidateRange(1, 10)][int] $Rounds = 1
 )
@@ -14,7 +14,7 @@ $invariant = [Globalization.CultureInfo]::InvariantCulture
 function Build-CounterProbe([string] $Name) {
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $exe = Join-Path $bin "$Name.exe"
-    $sources = @("$root\Source\app\src\Windows.cs", "$root\experimental\bench\Measure.cs")
+    $sources = @("$root\Source\app\src\Windows.cs", "$root\Source\app\src\PowerCounter.cs", "$root\experimental\bench\Measure.cs")
     & $compiler /nologo /optimize+ /platform:x64 /codepage:65001 /target:exe "/out:$exe" /reference:System.Management.dll @sources | Out-Host
     if ($LASTEXITCODE) { throw "Could not compile $Name." }
     return $exe
@@ -24,6 +24,7 @@ function Build-CounterProbe([string] $Name) {
 # warm-up polls, console I/O and the inter-sample delay from its stopwatch.
 function Measure-CounterProbe([string] $Name, [string] $Exe, [int] $Round) {
     $start = [Diagnostics.ProcessStartInfo]::new($Exe)
+    if ($Name -eq 'Original') { $start.Arguments = '--wmi' }
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
@@ -63,7 +64,7 @@ function Measure-CounterProbe([string] $Name, [string] $Exe, [int] $Round) {
         $child.StandardInput.Close()
         if (!$child.WaitForExit(5000) -or $child.ExitCode -ne 0) { throw "$Name did not exit cleanly." }
         $sorted = @($measurements.Milliseconds | Sort-Object)
-        $measurements | Export-Csv -LiteralPath "$bin\$Name-$Round.csv" -NoTypeInformation
+        $measurements | Export-Csv -LiteralPath "$bin\$Name-$Round.csv"
         [pscustomobject]@{
             Variant=$Name; Round=$Round; Samples=$Samples; Coverage='3/3'
             P50ms=$sorted[[math]::Ceiling($Samples * 0.5) - 1]
@@ -86,5 +87,5 @@ $summary = foreach ($round in 1..$Rounds) {
     if ($round % 2 -eq 0) { [array]::Reverse($order) }
     foreach ($name in $order) { Measure-CounterProbe $name $probes[$name] $round }
 }
-$summary | Export-Csv -LiteralPath "$bin\summary.csv" -NoTypeInformation
+$summary | Export-Csv -LiteralPath "$bin\summary.csv"
 $summary | ConvertTo-Json -AsArray
