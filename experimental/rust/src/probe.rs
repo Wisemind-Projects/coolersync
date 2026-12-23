@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MPL-2.0
+//! Report coverage, never sensor values, identifiers or device paths.
+use coolersync::{packet, Monitor, FIELDS};
+use std::{thread::sleep, time::Duration};
+
+fn main() -> Result<(), String> {
+    let mut monitor = Monitor::from_args()?;
+    monitor.poll();
+    sleep(Duration::from_millis(1050));
+    let (values, shared) = monitor.poll();
+    let mut native = vec![];
+    let mut imported = vec![];
+    let mut missing = vec![];
+    for i in 0..8 {
+        match (values[i], shared[i]) {
+            (None, _) => missing.push(FIELDS[i]),
+            (_, true) => imported.push(FIELDS[i]),
+            _ => native.push(FIELDS[i]),
+        }
+    }
+    println!(
+        "{}",
+        serde_json::json!({
+            "native":native, "shared":imported, "missing":missing,
+            "validPacket":packet(values).is_some()
+        })
+    );
+    Ok(())
+}

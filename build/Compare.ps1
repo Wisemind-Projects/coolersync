@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 [CmdletBinding()]
 param(
-    [ValidateSet('Original','Optimized')][string[]] $Variant = @('Original','Optimized'),
+    [ValidateSet('Original','Optimized','Rust')][string[]] $Variant = @('Original','Optimized','Rust'),
     [ValidateRange(5, 600)][int] $Samples = 30,
     [ValidateRange(1, 10)][int] $Rounds = 1
 )
@@ -12,6 +12,10 @@ $bin = (New-Item -ItemType Directory -Path "$root\out\compare" -Force).FullName
 $invariant = [Globalization.CultureInfo]::InvariantCulture
 
 function Build-CounterProbe([string] $Name) {
+    if ($Name -eq 'Rust') {
+        & "$PSScriptRoot\Build-Rust.ps1" | Out-Host
+        return "$root\out\rust\release\coolersync-bench.exe"
+    }
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     $exe = Join-Path $bin "$Name.exe"
     $sources = @("$root\Source\app\src\Windows.cs", "$root\Source\app\src\PowerCounter.cs", "$root\experimental\bench\Measure.cs")
