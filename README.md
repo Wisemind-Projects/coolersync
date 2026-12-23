@@ -5,6 +5,8 @@
 <h1 align="center">CoolerSync</h1>
 <p align="center">Monitor your PC's sensors on Windows and send live readings to a compatible water cooler display.</p>
 
+**Experimental branch.** [Run the read-only Rust dashboard and compare the Windows collectors](docs/RUST-PREVIEW.md). The Rust preview can display shared readings from the installed C# application. The existing Windows releases below use C#.
+
 [**Download CoolerSync for Windows from GitHub Releases**](https://github.com/Wisemind-Projects/coolersync/releases)
 
 You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 or later, and administrator access. The current beta is unsigned, so Windows may show an unknown publisher warning. You can [check the file before running it](#verify-the-download).
