@@ -28,7 +28,7 @@ A saved source stays unavailable if it disappears. Use **Choose source** to repl
 | Command or switch | Behavior |
 | --- | --- |
 | `.\coolersync-rust.exe` or `--compat` | Full catalog via the bundled provider. The saved launch choice defaults to the installer or command-line choice. |
-| `--native` | Direct Windows, NVML and PawnIO path with no .NET sensor process. The board and package profile is limited to the validated MSI PRO H610M-B DDR4 (MS-7D46, NCT6687D) and Alder Lake desktop configuration. This mode reads the System channel and System Fan #3. |
+| `--native` | Direct Windows, PawnIO, NVAPI, D3D and fallback NVML path. The tested combination is an i5-12400F, MSI PRO H610M-B DDR4 (MS-7D46, NCT6687D) and RTX 3060. This mode enumerates all seven board temperatures and eight fan headers. Other hardware can need the default provider. |
 | `--tray` | Start hidden with a tray icon. |
 | `--system` | Start on the secondary fan channel. |
 | `--send` | Request automatic output at launch. A saved Disabled overrides the switch. |
@@ -38,7 +38,9 @@ A saved source stays unavailable if it disappears. Use **Choose source** to repl
 | `.\coolersync-probe.exe --compat-tray` | Exercise three polls in the tray with the bundled provider and USB transmission disabled. |
 | `.\coolersync-probe.exe --native` or `--check-usb` | Inspect the direct sensor profile or HID compatibility separately. |
 
-Keep the app and provider together. If the provider exits or stops responding, the dashboard discards the failed reply and disables sending. Check the packaged files and restart the dashboard. Manual identifiers can differ between modes. Use Automatic before switching if you want the other provider to select its own sources.
+The optional standalone ZIP starts in native mode, omits the managed provider and rejects `--compat`. Use `coolersync-probe.exe --measure-native` for the dashboard sensor catalog. The older probe switch `--native` checks only the original direct profile. Both checks leave USB output disabled.
+
+For the compatibility edition, keep the app and provider together. If the provider exits or stops responding, the dashboard discards the failed reply and disables sending. Check the packaged files and restart the dashboard. Manual identifiers can differ between modes. Use Automatic before switching if you want the other provider to select its own sources.
 
 The Rust edition saves options under `HKCU\Software\CoolerSync\Rust` and replaces `status.json` beside its executable. It leaves the original C# preferences alone. **Export report** saves a local JSON file with device models, channel identifiers, readings, warnings and HID protocol fields. Review it before sharing. HID paths are omitted.
 

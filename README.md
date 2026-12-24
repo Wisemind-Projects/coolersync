@@ -5,7 +5,7 @@
 <h1 align="center">CoolerSync</h1>
 <p align="center">Monitor your PC's sensors on Windows and send live readings to a compatible water cooler display.</p>
 
-**Experimental branch.** The [Rust edition](docs/RUST-EDITION.md) includes the dashboard, English and Brazilian Portuguese, source selection, tray, USB output, diagnostics and a separate Windows installer. Its default mode runs the same LibreHardwareMonitor library as the C# release in an accompanying .NET process. The narrower direct PawnIO path remains available with `--native`. [Build the Rust edition locally](docs/BUILD.md#rust-edition). Exit any other sender before enabling USB. The public releases below use C#.
+**Experimental branch.** The [Rust edition](docs/RUST-EDITION.md) includes the dashboard, English and Brazilian Portuguese, source selection, tray, USB output, diagnostics and a separate Windows installer. Its default mode runs the same LibreHardwareMonitor library as the C# release in an accompanying .NET process. For the tested Intel, MSI and NVIDIA combination, use `--native` or the optional [standalone ZIP](docs/RUST-NATIVE.md). See the [sensor comparison](docs/NO-SENSOR-PROCESS.md) for measured coverage and limits. [Build the Rust edition locally](docs/BUILD.md#rust-edition). Exit any other sender before enabling USB. The public releases below use C#.
 
 [**Download CoolerSync for Windows from GitHub Releases**](https://github.com/Wisemind-Projects/coolersync/releases)
 
