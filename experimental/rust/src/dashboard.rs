@@ -13,7 +13,7 @@ mod tips;
 mod tray;
 mod worker;
 pub use application::{check_compat_tray, launch, measure_tray, TrayFrame};
-pub use polling::probe_compat;
+pub use polling::{measure_provider, probe_compat};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io;

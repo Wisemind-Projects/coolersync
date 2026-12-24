@@ -237,3 +237,37 @@ pub fn probe_compat() -> Result<(), String> {
     );
     Ok(())
 }
+
+/// Fixed read-only sequence for Compare-Providers.ps1. Two priming polls
+/// precede the nine snapshots (one reference point, eight timed intervals).
+/// No persistent preferences or shared readings are used in this path.
+pub fn measure_provider(native: bool) -> Result<(), String> {
+    use std::io::{self, Write};
+    let mode = if native {
+        Mode::Native
+    } else {
+        Mode::Compatible
+    };
+    let mut source = Poller::new(mode);
+    let p = Preferences::default();
+    for i in 0..11 {
+        let start = Instant::now();
+        let s = source.poll(&p);
+        let elapsed = start.elapsed();
+        if s.failure || s.preview || s.sample.shared.contains(&true) {
+            return Err("Invalid sensor provider".into());
+        }
+        if i >= 2 {
+            let row = serde_json::json!({
+                "index":i-2,"us":elapsed.as_micros(),"fresh":s.fresh(),
+                "coverage":s.sel.values.iter().flatten().count(),"valid":packet(s.sample.values).is_some(),
+                "sources":s.sel.sources,"fans":s.sel.fan_names,"board":s.sel.board_selection,
+                "rows":s.inv.sensors,"warnings":s.inv.warnings
+            });
+            println!("{row}");
+            io::stdout().flush().map_err(|e| e.to_string())?;
+        }
+        std::thread::sleep(Duration::from_secs(1).saturating_sub(start.elapsed()));
+    }
+    Ok(())
+}

@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Report coverage, never sensor values, identifiers or device paths.
+//! Report coverage by default. The explicit measurement modes emit a local sensor inventory.
 use coolersync::{packet, Monitor, FIELDS};
 use std::{thread::sleep, time::Duration};
 
 fn main() -> Result<(), String> {
+    for (arg, native) in [("--measure-compat", false), ("--measure-native", true)] {
+        if std::env::args_os().skip(1).eq([arg]) {
+            return coolersync::dashboard::measure_provider(native);
+        }
+    }
     if std::env::args_os().skip(1).eq(["--compat-tray"]) {
         return coolersync::dashboard::check_compat_tray().map_err(|e| e.to_string());
     }
