@@ -1,5 +1,7 @@
 # USB display output and system tray in Rust
 
+For per-update CPU and memory measurements over an hour per application, see the [continuous stability report](TRAY-STABILITY.md). The short-run results below use the original observer.
+
 This experimental Windows x64 build monitors the [same eight native readings](PAWNIO-NATIVE.md) as the PawnIO preview. It supports one verified AA88:8666 HID display, an Intel Core i5-12400F, an MSI PRO H610M-B DDR4 (MS-7D46, NCT6687D) and an NVIDIA RTX 3060 on the test PC. It requires existing drivers including PawnIO. It does not change fan or pump settings, install a driver, register an autostart task or save sending preferences.
 
 ## Run the app
