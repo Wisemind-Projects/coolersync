@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 //! One worker owns all the sensor handles for their full lifetime. Only
 //! snapshots may cross the thread boundary, never a live DLL or I/O handle.
+#[cfg(not(feature = "standalone"))]
+use crate::compat::Bridge;
 use crate::{
-    compat::Bridge,
     hid::DisplayInfo,
+    nvidia::Nvidia,
     nvml::Gpu,
     packet, pawnio,
-    sensors::{Inventory, Preferences, Reading, Selection},
+    sensors::{Inventory, Preferences, Selection},
     shared,
     windows::{machine_string, Counters},
     NativeSample, FIELDS,
@@ -19,15 +21,30 @@ use time::OffsetDateTime;
 
 #[derive(Default, Clone, Debug, PartialEq)]
 pub(super) enum Mode {
+    #[cfg(not(feature = "standalone"))]
     #[default]
     Compatible,
+    #[cfg_attr(feature = "standalone", default)]
     Native,
     Preview(PathBuf),
 }
 
+impl Mode {
+    pub(super) fn compatible() -> Result<Self, String> {
+        #[cfg(not(feature = "standalone"))]
+        {
+            Ok(Self::Compatible)
+        }
+        #[cfg(feature = "standalone")]
+        {
+            Err("The standalone edition has no .NET sensor provider.".into())
+        }
+    }
+}
 enum Provider {
+    #[cfg(not(feature = "standalone"))]
     Library(Result<Bridge, String>),
-    Native(pawnio::Sensors),
+    Native(Box<Native>),
     Preview(PathBuf),
 }
 
@@ -64,58 +81,51 @@ impl Snapshot {
     }
 }
 
-fn native_tree(pawn: &mut pawnio::Sensors) -> Inventory {
-    let mut inv = Inventory {
-        processor: machine_string(
-            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
-            "ProcessorNameString",
-        )
-        .unwrap_or_default()
-        .trim()
-        .to_owned(),
-        motherboard: machine_string(r"HARDWARE\DESCRIPTION\System\BIOS", "BaseBoardProduct")
-            .unwrap_or_default(),
-        ..Default::default()
-    };
-    let [cpu, board, fan] = pawn.poll();
-    for (kind, device, id, name, value) in [
-        ("cpu", "pawnio/intel/0", "package", "CPU Package", cpu),
-        (
-            "board",
-            "pawnio/nct6687d/0",
-            "temperature/1",
-            "System",
-            board,
-        ),
-        ("fan", "pawnio/nct6687d/0", "fan/4", "System Fan #3", fan),
-    ] {
-        if value.is_some() {
-            inv.add(Reading {
-                kind: kind.into(),
-                device: device.into(),
-                model: if kind == "cpu" {
-                    inv.processor.clone()
-                } else {
-                    inv.motherboard.clone()
-                },
-                id: format!("{device}/{id}"),
-                name: name.into(),
-                value: value.map(f64::from),
-            });
+struct Native {
+    pawn: pawnio::Sensors,
+    nvidia: Option<Nvidia>,
+    metadata: Inventory,
+}
+impl Native {
+    fn open() -> Self {
+        let metadata = Inventory {
+            processor: machine_string(
+                r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+                "ProcessorNameString",
+            )
+            .unwrap_or_default()
+            .trim()
+            .to_owned(),
+            motherboard: machine_string(r"HARDWARE\DESCRIPTION\System\BIOS", "BaseBoardProduct")
+                .unwrap_or_default(),
+            pawn_io_registered: Some(
+                machine_string(r"SYSTEM\CurrentControlSet\Services\PawnIO", "DisplayName")
+                    .is_some(),
+            ),
+            ..Default::default()
+        };
+        Self {
+            pawn: pawnio::Sensors::new(),
+            nvidia: Nvidia::open(),
+            metadata,
         }
     }
-    for (name, result) in ["CPU", "NCT6687D"].into_iter().zip(pawn.diagnostics()) {
-        if result != "OK" {
-            inv.warnings.push(format!("PawnIO {name} / {result}"));
+
+    fn inventory(&mut self) -> Inventory {
+        let mut inv = self.metadata.clone();
+        self.pawn.inventory(&mut inv);
+        if let Some(gpu) = &mut self.nvidia {
+            gpu.inventory(&mut inv);
         }
+        inv
     }
-    inv
 }
 
 impl Poller {
     pub fn new(mode: Mode) -> Self {
         let provider = match mode {
-            Mode::Native => Provider::Native(pawnio::Sensors::new()),
+            Mode::Native => Provider::Native(Box::new(Native::open())),
+            #[cfg(not(feature = "standalone"))]
             Mode::Compatible => Provider::Library(Bridge::open()),
             Mode::Preview(path) => Provider::Preview(path),
         };
@@ -131,8 +141,12 @@ impl Poller {
         let time = OffsetDateTime::now_utc();
         let (mut load, mut memory, mut power) = self.counters.poll_precise();
         let mut preview = false;
+        #[cfg(not(feature = "standalone"))]
         let mut failure = false;
+        #[cfg(feature = "standalone")]
+        let failure = false;
         let mut inv = match &mut self.provider {
+            #[cfg(not(feature = "standalone"))]
             Provider::Library(bridge) => {
                 let result = bridge
                     .as_mut()
@@ -153,7 +167,10 @@ impl Poller {
                     }
                 }
             }
-            Provider::Native(pawn) => native_tree(pawn),
+            Provider::Native(native) => {
+                power = power.or_else(crate::wmi::package_watts);
+                native.inventory()
+            }
             Provider::Preview(path) => {
                 // Never promote a file to a live source, even with a full inventory.
                 preview = true;
@@ -213,7 +230,7 @@ impl Poller {
 /// Exercise the actual library, private pipe, Windows counters and Rust
 /// selection together. No device reservation, writes or preferences.
 pub fn probe_compat() -> Result<(), String> {
-    let mut source = Poller::new(Mode::Compatible);
+    let mut source = Poller::new(Mode::compatible()?);
     let p = Preferences::default();
     let first = source.poll(&p);
     if first.failure {
@@ -246,7 +263,7 @@ pub fn measure_provider(native: bool) -> Result<(), String> {
     let mode = if native {
         Mode::Native
     } else {
-        Mode::Compatible
+        Mode::compatible()?
     };
     let mut source = Poller::new(mode);
     let p = Preferences::default();

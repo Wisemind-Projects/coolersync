@@ -83,7 +83,7 @@ fn options(mut args: impl Iterator<Item = OsString>) -> Result<Options, String> 
                             .filter(|s| !s.is_empty() && !s.to_string_lossy().starts_with("--"))
                             .ok_or("Expected a status file path")?,
                     )),
-                    _ => Mode::Compatible,
+                    _ => Mode::compatible()?,
                 };
             }
             _ => {
@@ -129,9 +129,9 @@ pub struct TrayFrame {
 }
 type Observer<'a> = dyn FnMut(TrayFrame) -> io::Result<bool> + 'a;
 
-/// Run the shipped compatibility path end to end without enabling commands,
+/// Run the default provider end to end without enabling commands,
 /// writing user preferences or acquiring a USB reservation.
-pub fn check_compat_tray() -> io::Result<()> {
+pub fn check_default_tray() -> io::Result<()> {
     let mut ticks = 0;
     run(
         Options {
@@ -616,6 +616,14 @@ mod tests {
         ] {
             assert!(args(a).is_err());
         }
+    }
+    #[test]
+    fn standalone_cannot_opt_into_the_managed_provider() {
+        assert_eq!(
+            args(&[]).unwrap().mode == Mode::Native,
+            cfg!(feature = "standalone")
+        );
+        assert_eq!(args(&["--compat"]).is_err(), cfg!(feature = "standalone"));
     }
     #[test]
     fn changing_sources_invalidates_samples_but_language_does_not() {

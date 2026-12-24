@@ -170,6 +170,31 @@ impl Sensors {
         let (temp, rpm) = board.unwrap_or_default();
         [cpu.ok(), temp, rpm]
     }
+    pub fn inventory(&mut self, inv: &mut crate::sensors::Inventory) {
+        if matches!(self.board, Err(Error::Busy)) {
+            self.board = open_board();
+        }
+        let board = self
+            .board
+            .as_ref()
+            .map_err(|e| *e)
+            .and_then(|board| board.inventory(inv));
+        let cpu = match &mut self.cpu {
+            Ok(cpu) => cpu.inventory(inv),
+            Err(e) => {
+                if *e == Error::AccessDenied {
+                    intel::unavailable(inv);
+                }
+                Err(*e)
+            }
+        };
+        self.errors = [cpu.err(), board.err()];
+        for (name, error) in ["CPU", "NCT6687D"].into_iter().zip(self.errors) {
+            if let Some(error) = error {
+                inv.warnings.push(format!("PawnIO {name} / {error:?}"));
+            }
+        }
+    }
     pub fn diagnostics(&self) -> [String; 2] {
         self.errors
             .map(|e| e.map_or_else(|| "OK".to_owned(), |err| format!("{err:?}")))

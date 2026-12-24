@@ -5,6 +5,7 @@
 //! the controller, change a monitor register, or take over a busy EC page.
 
 use super::{Error, Module};
+use crate::sensors::{Inventory, Reading};
 use std::ffi::{c_char, c_void, CStr};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::{thread, time::Duration};
@@ -174,7 +175,7 @@ fn page_byte(io: &dyn Lpc, base: u64, index: u8) -> Result<u8, Error> {
             return Err(Error::Busy);
         }
     }
-    // All three addresses of interest are on page 1. Never write to base+6.
+    // All supported registers are on page 1. Never write to base+6.
     selected(io, page, 1, 0xff, || {
         io.call(c"ioctl_pio_outb", &[base + 5, u64::from(index)])?;
         let data = io.read(c"ioctl_pio_inb", &[base + 6])?;
@@ -182,21 +183,98 @@ fn page_byte(io: &dyn Lpc, base: u64, index: u8) -> Result<u8, Error> {
     })
 }
 
+fn temperature(io: &dyn Lpc, base: u64, channel: u8) -> Result<f64, Error> {
+    let offset = channel * 2;
+    let degrees = page_byte(io, base, offset)? as i8;
+    let half = page_byte(io, base, offset + 1)? >> 7;
+    Ok(f64::from(degrees) + 0.5 * f64::from(half))
+}
+
+fn fan_rpm(io: &dyn Lpc, base: u64, channel: u8) -> Result<u16, Error> {
+    // These eight channels report direct big-endian RPM.
+    let offset = 0x40 + channel * 2;
+    let high = page_byte(io, base, offset)?;
+    let low = page_byte(io, base, offset + 1)?;
+    Ok(u16::from_be_bytes([high, low]))
+}
+
 type Readings = (Option<u32>, Option<u32>);
 
 fn readings(io: &dyn Lpc, base: u64) -> Result<Readings, Error> {
-    // System: /temperature/1, signed degrees plus a half-degree bit.
-    let degrees = page_byte(io, base, 0x02)? as i8;
-    let half = page_byte(io, base, 0x03)? >> 7;
-    let temp = f32::from(degrees) + 0.5 * f32::from(half);
-    // System Fan #3: /fan/4, direct big-endian RPM rather than a pulse count.
-    let high = page_byte(io, base, 0x48)?;
-    let low = page_byte(io, base, 0x49)?;
-    let rpm = u32::from(u16::from_be_bytes([high, low]));
+    let temp = temperature(io, base, 1)?; // System
+    let rpm = u32::from(fan_rpm(io, base, 4)?); // System Fan #3
     Ok((
         (temp >= 1.0).then_some(temp.round_ties_even() as u32),
         (1..30_000).contains(&rpm).then_some(rpm),
     ))
+}
+
+// The indices are part of the saved sensor IDs, including unused headers.
+const TEMPERATURES: [&str; 7] = [
+    "CPU",
+    "System",
+    "VRM MOS",
+    "PCH",
+    "CPU Socket",
+    "PCIe x1",
+    "M2 #1",
+];
+const FANS: [&str; 8] = [
+    "CPU Fan",
+    "Pump Fan",
+    "System Fan #1",
+    "System Fan #2",
+    "System Fan #3",
+    "System Fan #4",
+    "System Fan #5",
+    "System Fan #6",
+];
+
+#[derive(Default)]
+struct Channels {
+    temperatures: [Option<f64>; TEMPERATURES.len()],
+    fans: [Option<f64>; FANS.len()],
+}
+
+impl Channels {
+    fn read(io: &dyn Lpc, base: u64) -> Result<Self, Error> {
+        let mut sample = Self::default();
+        for (index, value) in sample.temperatures.iter_mut().enumerate() {
+            *value = Some(temperature(io, base, index as u8)?);
+        }
+        for (index, value) in sample.fans.iter_mut().enumerate() {
+            *value = Some(f64::from(fan_rpm(io, base, index as u8)?));
+        }
+        Ok(sample)
+    }
+
+    fn append(inv: &mut Inventory, sample: Result<Self, Error>) -> Result<(), Error> {
+        const DEVICE: &str = "/lpc/nct6687d/0";
+        // Keep the detected channels on a bus error, without partial or stale data.
+        let empty = Self::default();
+        let channels = sample.as_ref().unwrap_or(&empty);
+        for (kind, path, names, values) in [
+            (
+                "board",
+                "temperature",
+                &TEMPERATURES[..],
+                &channels.temperatures[..],
+            ),
+            ("fan", "fan", &FANS[..], &channels.fans[..]),
+        ] {
+            for (index, &name) in names.iter().enumerate() {
+                inv.add(Reading {
+                    kind: kind.into(),
+                    id: format!("{DEVICE}/{path}/{index}"),
+                    name: name.into(),
+                    value: values[index],
+                    device: DEVICE.into(),
+                    model: "Nuvoton NCT6687D".into(),
+                });
+            }
+        }
+        sample.map(|_| ())
+    }
 }
 
 pub(super) struct Board {
@@ -219,6 +297,11 @@ impl Board {
     pub(super) fn poll(&self) -> Result<Readings, Error> {
         with_isa(&self.mutex, || readings(&self.io, self.base))
     }
+
+    pub(super) fn inventory(&self, inv: &mut Inventory) -> Result<(), Error> {
+        let sample = with_isa(&self.mutex, || Channels::read(&self.io, self.base));
+        Channels::append(inv, sample)
+    }
 }
 
 #[cfg(test)]
@@ -238,6 +321,20 @@ mod tests {
                 responses: RefCell::new(responses.iter().copied().collect()),
                 calls: RefCell::new(Vec::new()),
             }
+        }
+
+        fn assert_page_reads(&self, offsets: impl IntoIterator<Item = u64>) {
+            let calls = self.calls.borrow();
+            let mut chunks = calls.chunks(5);
+            for offset in offsets {
+                let chunk = chunks.next().unwrap();
+                assert_eq!(chunk[0], (c"ioctl_pio_inb", vec![0x294]));
+                assert_eq!(chunk[1], (c"ioctl_pio_outb", vec![0x294, 1]));
+                assert_eq!(chunk[2], (c"ioctl_pio_outb", vec![0x295, offset]));
+                assert_eq!(chunk[3], (c"ioctl_pio_inb", vec![0x296]));
+                assert_eq!(chunk[4], (c"ioctl_pio_outb", vec![0x294, 0xff]));
+            }
+            assert!(chunks.next().is_none());
         }
     }
 
@@ -290,17 +387,63 @@ mod tests {
     fn read_exact_channels_and_release_after_every_byte() {
         let io = Fake::new(&[0xff, 42, 0xff, 0x80, 0xff, 4, 0xff, 0xbf]);
         assert!(matches!(readings(&io, 0x290), Ok((Some(42), Some(1215)))));
-        let calls = io.calls.borrow();
-        assert_eq!(calls.len(), 20);
-        for (chunk, index) in calls.as_chunks::<5>().0.iter().zip([2, 3, 0x48, 0x49]) {
-            assert_eq!(chunk[0], (c"ioctl_pio_inb", vec![0x294]));
-            assert_eq!(chunk[1], (c"ioctl_pio_outb", vec![0x294, 1]));
-            assert_eq!(chunk[2], (c"ioctl_pio_outb", vec![0x295, index]));
-            assert_eq!(chunk[3], (c"ioctl_pio_inb", vec![0x296]));
-            assert_eq!(chunk[4], (c"ioctl_pio_outb", vec![0x294, 0xff]));
-        }
+        io.assert_page_reads([2, 3, 0x48, 0x49]);
         let io = Fake::new(&[0xff, 0xff, 0xff, 0, 0xff, 0xff, 0xff, 0xf8]);
         assert!(matches!(readings(&io, 0x290), Ok((None, None))));
+    }
+
+    #[test]
+    fn catalog_preserves_msi_channels_and_unavailable_headers() {
+        // Include unused lower temperature bits, negative values and fan sentinels.
+        let words: [u16; 15] = [
+            0x257f, 0x2580, 0x3400, 0, 0x2600, 0xff80, 0x8000, 0, 0xffff, 30_000, 0, 1051, 0, 1194,
+            0,
+        ];
+        let responses: Vec<_> = words
+            .into_iter()
+            .flat_map(u16::to_be_bytes)
+            .flat_map(|byte| [0xff, u64::from(byte)])
+            .collect();
+        let io = Fake::new(&responses);
+        let mut inv = Inventory::default();
+        Channels::append(&mut inv, Channels::read(&io, 0x290)).unwrap();
+        assert_eq!(inv.sensors.len(), 15);
+        let expected = [
+            37.0, 37.5, 52.0, 0.0, 38.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1051.0, 0.0, 1194.0, 0.0,
+        ];
+        for (i, row) in inv.sensors.iter().enumerate() {
+            let (kind, path, index) = if i < 7 {
+                ("board", "temperature", i)
+            } else {
+                ("fan", "fan", i - 7)
+            };
+            assert_eq!(row.kind, kind);
+            assert_eq!(row.id, format!("/lpc/nct6687d/0/{path}/{index}"));
+            assert_eq!(row.device, "/lpc/nct6687d/0");
+            assert_eq!(row.model, "Nuvoton NCT6687D");
+            assert_eq!(row.value, (expected[i] > 0.0).then_some(expected[i]));
+        }
+        assert_eq!(inv.sensors[1].name, "System");
+        assert_eq!(inv.sensors[11].name, "System Fan #3");
+        assert_eq!(inv.sensors[13].name, "System Fan #5");
+
+        io.assert_page_reads((0..14).chain(0x40..0x50));
+    }
+
+    #[test]
+    fn failed_catalog_read_releases_page_and_discards_partial_sample() {
+        let io = Fake::new(&[0xff, 37, 0xff, 0x80, 0xff]);
+        let mut inv = Inventory::default();
+        assert_eq!(
+            Channels::append(&mut inv, Channels::read(&io, 0x290)),
+            Err(Error::Invalid)
+        );
+        assert_eq!(inv.sensors.len(), 15);
+        assert!(inv.sensors.iter().all(|sensor| sensor.value.is_none()));
+        assert_eq!(
+            io.calls.borrow().last(),
+            Some(&(c"ioctl_pio_outb", vec![0x294, 0xff]))
+        );
     }
 
     #[test]

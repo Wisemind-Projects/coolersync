@@ -58,7 +58,7 @@ try {
         }
         [pscustomobject]@{Ids=$ids -join ','; Names=$names -join ','; Aux=@($names | Where-Object {$_ -ne 'conhost'}).Count-1; Clr=$clr; Rss=$rss; Private=$privateBytes; Cpu=$cpu; Cycles=$cycles; T=[Diagnostics.Stopwatch]::GetTimestamp()}
     }
-    $release=Join-Path $root 'out\rust\release'
+    $release=if ($Mode -eq 'Native') { "$root\out\rust-standalone\release" } else { "$root\out\rust\release" }
     $exe=Join-Path $release 'coolersync-probe.exe'
     $arg='--measure-compat'
     if ($Mode -eq 'Native') {
@@ -105,7 +105,7 @@ try {
     }
     $sourceKeys=@($rows | ForEach-Object { $_.sources | ConvertTo-Json -Compress } | Sort-Object -Unique)
     $catalog | ConvertTo-Json | Set-Content "$run\catalog.json"
-    $lost=@(); $extra=@(); $lostValues=@(); $sourceMatch=$null
+    $intermittent=@(); $lost=@(); $extra=@(); $lostValues=@(); $sourceMatch=$null
     if ($Reference) {
         $before=Get-Content "$base\$Reference\catalog.json" -Raw | ConvertFrom-Json -AsHashtable
         $previous=Get-Content "$base\$Reference\summary.json" -Raw | ConvertFrom-Json
@@ -113,6 +113,7 @@ try {
         $lost=@($before.Keys | Where-Object { $_ -cnotin $catalog.Keys })
         $extra=@($catalog.Keys | Where-Object { $_ -cnotin $before.Keys })
         $lostValues=@($before.Keys | Where-Object { $before[$_] -gt 0 -and (!$catalog.ContainsKey($_) -or !$catalog[$_]) })
+        $intermittent=@($before.Keys | Where-Object { $before[$_] -eq $previous.Samples -and $catalog.ContainsKey($_) -and $catalog[$_] -lt $rows.Count })
         $sourceMatch=($previous.Sources -join '|') -ceq ($sourceKeys -join '|')
     }
     $times=@($rows.us | Sort-Object)
@@ -129,7 +130,7 @@ try {
         Complete=@($rows | Where-Object { $_.valid -and $_.fresh }).Count
         Catalog=$catalog.Count; Available=@($catalog.Values | Where-Object {$_ -gt 0}).Count
         MinRows=($rows | ForEach-Object { $_.rows.Count } | Measure-Object -Minimum).Minimum
-        Lost=$lost; Extra=$extra; LostReadings=$lostValues; SourcesMatch=$sourceMatch; Sources=$sourceKeys
+        Lost=$lost; Extra=$extra; LostReadings=$lostValues; Interrupted=$intermittent; SourcesMatch=$sourceMatch; Sources=$sourceKeys
         ProbeHash=(Get-FileHash -LiteralPath $exe).Hash
     }
     $summary | ConvertTo-Json -Depth 5 | Set-Content "$run\summary.json"

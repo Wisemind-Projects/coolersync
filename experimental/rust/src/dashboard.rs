@@ -12,7 +12,7 @@ mod tests;
 mod tips;
 mod tray;
 mod worker;
-pub use application::{check_compat_tray, launch, measure_tray, TrayFrame};
+pub use application::{check_default_tray, launch, measure_tray, TrayFrame};
 pub use polling::{measure_provider, probe_compat};
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;

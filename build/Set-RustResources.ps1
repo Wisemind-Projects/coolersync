@@ -2,11 +2,12 @@
 # Stamp only the GUI binary. Cargo may hard-link the release file to its cache,
 # so work on an independent copy and replace the release link after verification.
 [CmdletBinding()]
-param()
+param([switch]$Standalone)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root 'Source\app'
-$target = Join-Path $root 'out\rust\release\coolersync-rust.exe'
+$artifacts = if ($Standalone) { "$root\out\rust-standalone" } else { "$root\out\rust" }
+$target = Join-Path $artifacts 'release\coolersync-rust.exe'
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (!(Test-Path -LiteralPath $target -PathType Leaf)) { throw "Build the Rust dashboard first: $target" }
 
@@ -105,7 +106,7 @@ namespace CoolerSyncBuild {
 '@
 }
 
-$temp = Join-Path $root ('out\rust\resources-' + [Guid]::NewGuid().ToString('N'))
+$temp = Join-Path $artifacts ('resources-' + [Guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $temp
 $carrier = Join-Path $temp 'coolersync-rust.exe'
 $source = Join-Path $temp 'Version.cs'

@@ -3,15 +3,19 @@
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 compile_error!("CoolerSync requires 64-bit Windows (x86_64).");
 
+#[cfg(not(feature = "standalone"))]
 mod compat;
+mod d3d;
 pub mod dashboard;
 mod hid;
 mod i18n;
+mod nvidia;
 mod nvml;
 mod pawnio;
 mod sensors;
 mod shared;
 pub mod windows;
+mod wmi;
 
 use std::{env, ffi::OsString, path::PathBuf, time::Instant};
 use windows::Counters;
@@ -53,6 +57,7 @@ impl Monitor {
 
     fn from_options(mut args: impl Iterator<Item = OsString>) -> Result<Self, String> {
         let status = match args.next() {
+            None if cfg!(feature = "standalone") => None,
             None => env::var_os("ProgramFiles")
                 .map(|root| PathBuf::from(root).join("CoolerSync").join("status.json")),
             Some(arg) if arg == "--native" => None,

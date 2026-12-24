@@ -9,8 +9,10 @@ fn main() -> Result<(), String> {
             return coolersync::dashboard::measure_provider(native);
         }
     }
-    if std::env::args_os().skip(1).eq(["--compat-tray"]) {
-        return coolersync::dashboard::check_compat_tray().map_err(|e| e.to_string());
+    if std::env::args_os().skip(1).eq(["--check-tray"])
+        || (!cfg!(feature = "standalone") && std::env::args_os().skip(1).eq(["--compat-tray"]))
+    {
+        return coolersync::dashboard::check_default_tray().map_err(|e| e.to_string());
     }
     if std::env::args_os().skip(1).eq(["--compat"]) {
         return coolersync::dashboard::probe_compat();
