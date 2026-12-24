@@ -175,10 +175,10 @@ struct Formatted {
 }
 
 impl Formatted {
-    fn watts(&self) -> Option<u32> {
+    fn watts(&self) -> Option<f64> {
         // Only PDH_CSTATUS_VALID_DATA and PDH_CSTATUS_NEW_DATA contain readings.
         (self.status <= 1 && self.value > 0.0 && self.value <= 1_000_000.0)
-            .then_some((self.value / 1000.0) as u32)
+            .then_some(self.value / 1000.0)
     }
 }
 
@@ -234,7 +234,7 @@ impl Power {
         }
     }
 
-    fn poll(&mut self, consecutive: bool) -> Option<u32> {
+    fn poll(&mut self, consecutive: bool) -> Option<f64> {
         const PDH_FMT_DOUBLE: u32 = 0x200;
         const PDH_FMT_NOSCALE: u32 = 0x1000;
         const PDH_FMT_NOCAP100: u32 = 0x8000;
@@ -287,6 +287,11 @@ impl Counters {
     /// CPU percentage, memory percentage and package watts, in that order.
     /// After a long pause, prime a new interval instead of reporting stale data.
     pub fn poll(&mut self) -> [Option<u32>; 3] {
+        let (cpu, ram, power) = self.poll_precise();
+        [cpu, ram, power.map(|w| w as u32)]
+    }
+
+    pub(crate) fn poll_precise(&mut self) -> (Option<u32>, Option<u32>, Option<f64>) {
         let now = Instant::now();
         let consecutive = self
             .last_poll
@@ -301,7 +306,7 @@ impl Counters {
             .filter(|_| consecutive)
             .and_then(|(new, old)| new.load_since(old));
         self.previous = current;
-        [load, memory, watts]
+        (load, memory, watts)
     }
 }
 
@@ -329,9 +334,9 @@ mod tests {
     #[test]
     fn power_requires_a_valid_counter_and_milliwatts() {
         let convert = |status, value| Formatted { status, value }.watts();
-        assert_eq!(convert(0, 57_212.0), Some(57));
-        assert_eq!(convert(1, 1_000_000.0), Some(1000));
-        assert_eq!(convert(1, 999.9), Some(0));
+        assert_eq!(convert(0, 57_212.0), Some(57.212));
+        assert_eq!(convert(1, 1_000_000.0), Some(1000.0));
+        assert_eq!(convert(1, 999.9), Some(0.9999));
         assert_eq!(convert(2, 57_212.0), None);
         for value in [0.0, -1.0, 1_000_001.0, f64::NAN, f64::INFINITY] {
             assert_eq!(convert(0, value), None);

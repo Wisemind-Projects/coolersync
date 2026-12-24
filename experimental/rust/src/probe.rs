@@ -4,6 +4,12 @@ use coolersync::{packet, Monitor, FIELDS};
 use std::{thread::sleep, time::Duration};
 
 fn main() -> Result<(), String> {
+    if std::env::args_os().skip(1).eq(["--compat-tray"]) {
+        return coolersync::dashboard::check_compat_tray().map_err(|e| e.to_string());
+    }
+    if std::env::args_os().skip(1).eq(["--compat"]) {
+        return coolersync::dashboard::probe_compat();
+    }
     if std::env::args_os().skip(1).eq(["--check-usb"]) {
         coolersync::inspect_display()?;
         println!("Compatible HID display");

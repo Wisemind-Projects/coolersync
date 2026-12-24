@@ -81,7 +81,7 @@ impl Backend for Fake {
             Ok(())
         }
     }
-    fn open(&self, path: &[u16], access: Access) -> Check<(Access, Profile)> {
+    fn open(&self, path: &[u16], access: Access) -> Check<(Access, Profile, u16)> {
         assert_eq!(path, PATH.encode_utf16().chain([0]).collect::<Vec<_>>());
         match access {
             Access::Metadata => self.metadata.set(self.metadata.get() + 1),
@@ -91,7 +91,7 @@ impl Backend for Fake {
                 self.stopped.set(self.stop_after_open);
             }
         }
-        Ok((access, self.profile))
+        Ok((access, self.profile, 0x0100))
     }
     fn write(&self, device: &Access, report: &[u8; 11]) -> Check<u32> {
         assert!(*device == Access::Exclusive);
@@ -226,4 +226,21 @@ fn no_retry_on_short_write() {
     session.io.written = 10;
     assert!(session.send(&session.io.sample()).is_err());
     assert_eq!(session.io.writes.borrow().len(), 1);
+}
+
+#[test]
+fn diagnostics_preserve_incompatible_descriptors_but_never_paths() {
+    let mut io = Fake::new();
+    io.profile.output = 24;
+    let d = describe(&io).unwrap();
+    assert_eq!(d.state, "Incompatible HID");
+    assert_eq!(d.candidates[0]["OutputBytes"], 24);
+    assert_eq!(d.candidates[0]["Version"], "0100");
+    assert!(!serde_json::to_string(&d.candidates)
+        .unwrap()
+        .contains("one"));
+    io.paths = list(&[PATH, PATH]);
+    assert_eq!(describe(&io).unwrap().state, "Multiple displays");
+    assert_eq!(io.exclusive.get(), 0);
+    assert!(io.writes.borrow().is_empty());
 }

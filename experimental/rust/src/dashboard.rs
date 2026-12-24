@@ -1,9 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Win32 monitor. Polling happens in the message loop, never inside
-//! a foreign callback. Only the eight display values are retained for charts.
+//! Rust dashboard and offscreen benchmark share the same double-buffered painter.
 mod application;
+mod dialogs;
+mod frame;
+mod paint;
+mod polling;
+mod popup;
+mod reports;
+#[cfg(test)]
+mod tests;
+mod tips;
 mod tray;
-pub use application::{launch, measure_tray, TrayFrame};
+mod worker;
+pub use application::{check_compat_tray, launch, measure_tray, TrayFrame};
+pub use polling::probe_compat;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io;
@@ -12,30 +22,81 @@ use std::ptr::{null, null_mut};
 type Sample = ([Option<u32>; 8], [bool; 8]);
 type Handle = *mut c_void;
 const WIDTH: i32 = 876;
-const HEIGHT: i32 = 450;
-const HISTORY: usize = 60;
+const HEIGHT: i32 = 480;
 const TIMER: usize = 1;
 const WM_TIMER: u32 = 0x113;
 
-// No boxed callback or Rust reference crosses the Win32 ABI. Each thread
-// owns its monitor, and painting only reads the last completed sample.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Key {
+    Settings,
+    Language,
+    Minimize,
+    Maximize,
+    Hide,
+    Fan(usize),
+    Send,
+    Details,
+    Resolve,
+    Selector(usize),
+    Export,
+    Startup,
+}
+
+#[derive(Default, Clone)]
+struct View {
+    pt: bool,
+    settings: bool,
+    details: bool,
+    maximized: bool,
+    hover: Option<Key>,
+    focus: Option<Key>,
+    values: crate::Values,
+    watts: Option<f64>,
+    history: Vec<(f32, crate::Values)>,
+    processor: String,
+    graphics: String,
+    motherboard: String,
+    fan_names: [String; 2],
+    fan_rpm: [Option<u32>; 2],
+    channel: usize,
+    enabled: bool,
+    ready: bool,
+    active: bool,
+    live: bool,
+    pending: Option<usize>,
+    needs_choice: [bool; 4],
+    current: [String; 6],
+    status: String,
+    display: String,
+    display_state: String,
+    sensor_status: String,
+    frame: String,
+    last_sent: String,
+    note: String,
+}
+
 thread_local! {
-    static SAMPLES: RefCell<[Sample; HISTORY]> =
-        const { RefCell::new([([None; 8], [false; 8]); HISTORY]) };
+    static VIEW:RefCell<View>=RefCell::new(View::default());
     static COPIED: Cell<bool> = const { Cell::new(false) };
 }
 
-const LABELS: [&str; 8] = [
-    "CPU temperature",
-    "GPU temperature",
-    "CPU usage",
-    "Memory usage",
-    "Motherboard",
-    "GPU usage",
-    "Fan speed",
-    "CPU power",
-];
-const UNITS: [&str; 8] = ["°C", "°C", "%", "%", "°C", "%", "RPM", "W"];
+fn dimensions(hwnd: Handle) -> (i32, i32) {
+    let mut r = Rect::default();
+    // SAFETY: r has the Win32 RECT layout.
+    unsafe {
+        GetClientRect(hwnd, &mut r);
+    }
+    (r.2, r.3)
+}
+
+fn repaint(hwnd: Handle) {
+    // SAFETY: repaint requests are made solely by this window's owning thread.
+    unsafe {
+        if IsWindowVisible(hwnd) != 0 {
+            InvalidateRect(hwnd, null(), 0);
+        }
+    }
+}
 
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain([0]).collect()
@@ -92,7 +153,7 @@ pub fn benchmark(mut tick: impl FnMut(&mut PaintFrame<'_>) -> io::Result<bool>) 
                 || (client.2, client.3) != (WIDTH, HEIGHT)
                 {
                     return Err(io::Error::other(
-                        "Expected a visible, offscreen 876x450 client",
+                        "Expected a visible, offscreen 876x480 client",
                     ));
                 }
             }
@@ -105,7 +166,7 @@ fn run_window(
     offscreen: bool,
     body: impl FnOnce(Handle, Handle) -> io::Result<()>,
 ) -> io::Result<()> {
-    const STYLE: u32 = 0x00ca0000; // Caption, system menu and minimize button.
+    const STYLE: u32 = 0x00cf0000; // Full Windows frame with our own nonclient rendering.
     const WS_POPUP: u32 = 0x80000000;
     const WS_EX_TOOLWINDOW: u32 = 0x80;
     const WS_EX_NOACTIVATE: u32 = 0x08000000;
@@ -117,12 +178,13 @@ fn run_window(
         "CoolerSync.Rust.Test.{:?}",
         std::thread::current().id()
     ));
-    let title = wide("CoolerSync — Rust preview");
+    let title = wide("CoolerSync");
+    VIEW.with(|v| *v.borrow_mut() = View::default());
     // SAFETY: class strings and icon stay alive until the class is unregistered.
     // No window or callback is used outside this thread.
     unsafe {
         let class = WindowClass {
-            style: 0,
+            style: 8, // CS_DBLCLKS lets Windows maximize on a header double-click.
             proc: window_proc,
             class_extra: 0,
             window_extra: 0,
@@ -137,13 +199,20 @@ fn run_window(
             Err(io::Error::last_os_error())
         } else {
             let mut size = Rect(0, 0, WIDTH, HEIGHT);
-            let (style, extended, x) = if offscreen {
+            let (style, extended, x, y) = if offscreen {
                 // Borderless, with the same client size, left of every monitor.
                 let left = GetSystemMetrics(SM_XVIRTUALSCREEN) - WIDTH - 32;
-                (WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, left)
+                (WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, left, 0)
             } else {
-                AdjustWindowRect(&mut size, STYLE, 0);
-                (STYLE, 0, i32::MIN)
+                let area = frame::work_area();
+                size.2 = (area.2 - area.0 - 24).clamp(480, 1040);
+                size.3 = (area.3 - area.1 - 24).clamp(480, 704);
+                (
+                    STYLE,
+                    0,
+                    area.0 + (area.2 - area.0 - size.2) / 2,
+                    area.1 + (area.3 - area.1 - size.3) / 2,
+                )
             };
             let hwnd = CreateWindowExW(
                 extended,
@@ -151,7 +220,7 @@ fn run_window(
                 title.as_ptr(),
                 style,
                 x,
-                0,
+                y,
                 size.2 - size.0,
                 size.3 - size.1,
                 null_mut(),
@@ -184,15 +253,23 @@ fn run_window(
         if !class.icon.is_null() {
             DestroyIcon(class.icon);
         }
+        paint::shutdown();
         result
     }
 }
 
 fn display(hwnd: Handle, sample: Sample, synchronous: bool) -> io::Result<()> {
-    SAMPLES.with(|samples| {
-        let mut data = samples.borrow_mut();
-        data.rotate_left(1);
-        data[HISTORY - 1] = sample;
+    VIEW.with(|v| {
+        let mut v = v.borrow_mut();
+        v.values = sample.0;
+        v.live = true;
+        v.watts = sample.0[7].map(f64::from);
+        v.fan_rpm[0] = sample.0[6];
+        v.history.retain_mut(|(age, _)| {
+            *age += 1.0;
+            *age <= 60.0
+        });
+        v.history.push((0., sample.0));
     });
     // SAFETY: the message loop calls us on the thread that owns this window.
     // Release the sample borrow before UpdateWindow enters window_proc.
@@ -220,7 +297,6 @@ fn monitor(
     tick: &mut impl FnMut(Handle) -> io::Result<bool>,
 ) -> io::Result<()> {
     const SW_SHOWNOACTIVATE: i32 = 4;
-    SAMPLES.with(|samples| samples.borrow_mut().fill(([None; 8], [false; 8])));
     // SAFETY: run_window owns this window and message storage is valid for every call.
     unsafe {
         if offscreen {
@@ -274,8 +350,13 @@ fn hidden_window_polls_and_closes() {
 }
 
 unsafe extern "system" fn window_proc(hwnd: Handle, msg: u32, w: usize, l: isize) -> isize {
-    // SAFETY: Windows supplies the parameters; the callback never dereferences lParam.
+    // SAFETY: called by Windows on the owning UI thread. Only Win32-defined
+    // system messages below carry pointers, never our application commands.
     unsafe {
+        if let Some(result) = popup::message(msg, w, l).or_else(|| frame::message(hwnd, msg, w, l))
+        {
+            return result;
+        }
         if application::route(hwnd, msg, w, l) {
             return 0;
         }
@@ -291,7 +372,8 @@ unsafe extern "system" fn window_proc(hwnd: Handle, msg: u32, w: usize, l: isize
                 let mut paint: Paint = std::mem::zeroed();
                 let dc = BeginPaint(hwnd, &mut paint);
                 if !dc.is_null() {
-                    render(dc, GetClassLongPtrW(hwnd, -14) as Handle);
+                    let (width, height) = dimensions(hwnd);
+                    render(dc, width, height);
                 }
                 EndPaint(hwnd, &paint);
                 0
@@ -302,128 +384,10 @@ unsafe extern "system" fn window_proc(hwnd: Handle, msg: u32, w: usize, l: isize
     }
 }
 
-// GDI uses BGR values. Keep the palette in the same RGB notation as Art.cs.
-const fn rgb(n: u32) -> u32 {
-    n.swap_bytes() >> 8
-}
-const WHITE: u32 = rgb(0xf2f4f6);
-const MUTED: u32 = rgb(0xaab2bd);
-const CYAN: u32 = rgb(0x52ceff);
-const LILAC: u32 = rgb(0xc4a8ff);
-const LINE: u32 = rgb(0x343940);
-
-struct Font(Handle);
-impl Font {
-    fn new(px: i32, weight: i32) -> Self {
-        let name = wide("Segoe UI");
-        // SAFETY: the font name is null-terminated, and the handle is owned below.
-        Self(unsafe { CreateFontW(-px, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 5, 0, name.as_ptr()) })
+fn render(dc: Handle, width: i32, height: i32) {
+    if width < 1 || height < 1 {
+        return;
     }
-}
-impl Drop for Font {
-    fn drop(&mut self) {
-        // SAFETY: text() restores the original font before returning.
-        if !self.0.is_null() {
-            unsafe {
-                DeleteObject(self.0);
-            }
-        }
-    }
-}
-
-struct Canvas(Handle);
-impl Canvas {
-    fn fill(&self, rect: Rect, color: u32) {
-        // SAFETY: the memory DC has a stock DC_BRUSH, borrowed for this drawing pass.
-        unsafe {
-            SetDCBrushColor(self.0, color);
-            FillRect(self.0, &rect, GetStockObject(18));
-        }
-    }
-
-    fn text(&self, x: i32, y: i32, font: &Font, color: u32, s: &str) {
-        let text: Vec<_> = s.encode_utf16().collect();
-        // SAFETY: the slice length is in UTF-16 units. Never delete a selected font.
-        unsafe {
-            let prior = SelectObject(self.0, font.0);
-            SetTextColor(self.0, color);
-            TextOutW(self.0, x, y, text.as_ptr(), text.len() as i32);
-            SelectObject(self.0, prior);
-        }
-    }
-
-    fn draw(&self, logo: Handle, history: &[Sample; HISTORY]) {
-        let label = Font::new(16, 500);
-        let small = Font::new(14, 400);
-        let title = Font::new(25, 700);
-        let value = Font::new(36, 600);
-        let (readings, shared) = history[HISTORY - 1];
-        let count = readings.iter().flatten().count();
-        self.fill(Rect(0, 0, WIDTH, HEIGHT), rgb(0x101113));
-        if !logo.is_null() {
-            // SAFETY: this is a borrowed icon belonging to the registered class.
-            unsafe {
-                DrawIconEx(self.0, 19, 18, logo, 32, 32, 0, null_mut(), 3);
-            }
-        }
-        self.text(59, 16, &title, WHITE, "CoolerSync");
-        self.fill(Rect(205, 24, 206, 45), LINE);
-        self.text(222, 24, &small, CYAN, "RUST PREVIEW");
-        self.text(744, 23, &label, WHITE, &format!("{count}/8 readings"));
-
-        for (position, i) in [0, 2, 7, 6, 1, 5, 3, 4].into_iter().enumerate() {
-            let x = 20 + (position as i32 % 4) * 212;
-            let y = 68 + (position as i32 / 4) * 172;
-            // SAFETY: all paths draw into the temporary memory DC.
-            unsafe {
-                SetDCBrushColor(self.0, rgb(0x1b1d20));
-                SetDCPenColor(self.0, LINE);
-                RoundRect(self.0, x, y, x + 200, y + 160, 20, 20);
-            }
-            let (origin, color) = match (readings[i], shared[i]) {
-                (None, _) => ("Unavailable", MUTED),
-                (_, true) => ("Shared", LILAC),
-                _ => ("Native", CYAN),
-            };
-            self.text(x + 16, y + 13, &label, MUTED, LABELS[i]);
-            let number = readings[i].map_or_else(|| "—".to_owned(), |n| n.to_string());
-            self.text(x + 15, y + 36, &value, WHITE, &number);
-            if readings[i].is_some() {
-                // Segoe UI uses tabular numerals. Keep even a five-digit RPM in its tile.
-                self.text(
-                    x + 21 + 21 * number.len() as i32,
-                    y + 56,
-                    &label,
-                    MUTED,
-                    UNITS[i],
-                );
-            }
-            self.fill(Rect(x + 16, y + 120, x + 184, y + 121), LINE);
-
-            // One column per sample. Missing values leave gaps, not fabricated zeros.
-            let peak = history
-                .iter()
-                .filter_map(|s| s.0[i])
-                .max()
-                .unwrap_or(1)
-                .max(1);
-            let scale = if matches!(i, 2 | 3 | 5) { 100 } else { peak };
-            for (k, sample) in history.iter().enumerate() {
-                if let Some(v) = sample.0[i] {
-                    let height = (f64::from(v) / f64::from(scale)).min(1.0) * 30.0;
-                    let left = x + 16 + (k * 168 / HISTORY) as i32;
-                    let ink = if sample.1[i] { LILAC } else { CYAN };
-                    self.fill(Rect(left, y + 119 - height as i32, left + 2, y + 120), ink);
-                }
-            }
-            self.fill(Rect(x + 16, y + 136, x + 22, y + 142), color);
-            self.text(x + 30, y + 129, &small, color, origin);
-        }
-        application::footer(self, &small);
-    }
-}
-
-fn render(dc: Handle, logo: Handle) {
     // SAFETY: all handles are scoped to BeginPaint/EndPaint. Restore the original
     // bitmap before releasing ours. Stock brush and pen are owned by Windows.
     unsafe {
@@ -431,15 +395,12 @@ fn render(dc: Handle, logo: Handle) {
         if buffer.is_null() {
             return;
         }
-        let bitmap = CreateCompatibleBitmap(dc, WIDTH, HEIGHT);
+        let bitmap = CreateCompatibleBitmap(dc, width, height);
         if !bitmap.is_null() {
             let old = SelectObject(buffer, bitmap);
             if !old.is_null() {
-                SelectObject(buffer, GetStockObject(18)); // DC_BRUSH
-                SelectObject(buffer, GetStockObject(19)); // DC_PEN
-                SetBkMode(buffer, 1); // TRANSPARENT
-                SAMPLES.with(|samples| Canvas(buffer).draw(logo, &samples.borrow()));
-                COPIED.set(BitBlt(dc, 0, 0, WIDTH, HEIGHT, buffer, 0, 0, 0x00cc0020) != 0);
+                VIEW.with(|v| paint::draw(buffer, width, height, &v.borrow()));
+                COPIED.set(BitBlt(dc, 0, 0, width, height, buffer, 0, 0, 0x00cc0020) != 0);
                 SelectObject(buffer, old);
             }
             DeleteObject(bitmap);
@@ -450,6 +411,7 @@ fn render(dc: Handle, logo: Handle) {
 
 // Windows SDK declarations for this x64-only binary.
 #[repr(C)]
+#[derive(Debug, Default, Clone, Copy, Eq, PartialEq)]
 struct Rect(i32, i32, i32, i32);
 #[repr(C)]
 struct WindowClass {
@@ -503,8 +465,6 @@ extern "system" {
         flags: u32,
     ) -> Handle;
     fn DestroyIcon(icon: Handle) -> i32;
-    fn GetClassLongPtrW(w: Handle, field: i32) -> usize;
-    fn AdjustWindowRect(rect: *mut Rect, style: u32, menu: i32) -> i32;
     fn GetSystemMetrics(index: i32) -> i32;
     fn MonitorFromWindow(w: Handle, flags: u32) -> Handle;
     fn GetClientRect(w: Handle, client: *mut Rect) -> i32;
@@ -537,18 +497,6 @@ extern "system" {
     fn UpdateWindow(w: Handle) -> i32;
     fn BeginPaint(w: Handle, paint: *mut Paint) -> Handle;
     fn EndPaint(w: Handle, paint: *const Paint) -> i32;
-    fn FillRect(dc: Handle, area: *const Rect, brush: Handle) -> i32;
-    fn DrawIconEx(
-        dc: Handle,
-        x: i32,
-        y: i32,
-        icon: Handle,
-        width: i32,
-        height: i32,
-        step: u32,
-        brush: Handle,
-        flags: u32,
-    ) -> i32;
 }
 #[link(name = "gdi32")]
 extern "system" {
@@ -558,29 +506,6 @@ extern "system" {
     fn SelectObject(dc: Handle, object: Handle) -> Handle;
     fn DeleteObject(object: Handle) -> i32;
     fn DeleteDC(dc: Handle) -> i32;
-    fn GetStockObject(id: i32) -> Handle;
-    fn SetDCBrushColor(dc: Handle, color: u32) -> u32;
-    fn SetDCPenColor(dc: Handle, color: u32) -> u32;
-    fn SetTextColor(dc: Handle, color: u32) -> u32;
-    fn SetBkMode(dc: Handle, mode: i32) -> i32;
-    fn RoundRect(dc: Handle, x: i32, y: i32, right: i32, bottom: i32, rx: i32, ry: i32) -> i32;
-    fn TextOutW(dc: Handle, x: i32, y: i32, text: *const u16, len: i32) -> i32;
-    fn CreateFontW(
-        height: i32,
-        width: i32,
-        angle: i32,
-        orientation: i32,
-        weight: i32,
-        italic: u32,
-        underline: u32,
-        strikeout: u32,
-        charset: u32,
-        precision: u32,
-        clip: u32,
-        quality: u32,
-        pitch: u32,
-        name: *const u16,
-    ) -> Handle;
     fn BitBlt(
         dc: Handle,
         x: i32,

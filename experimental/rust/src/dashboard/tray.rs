@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 //! One notification icon owned by the dashboard's UI thread.
 use super::{wide, Handle};
-use std::{io, mem::size_of, ptr::null};
+use crate::i18n::tr;
+use std::{io, mem::size_of};
 
 // Default Shell callback format: wParam is the icon ID and lParam is the
 // mouse message. Do not opt in to the packed NOTIFYICON_VERSION_4 format.
@@ -121,60 +122,60 @@ impl Tray {
         self.recreate()
     }
 
-    pub(super) fn menu(&self, sending: bool, ready: bool) -> Option<Action> {
+    pub(super) fn balloon(&self, text: &str, warning: bool) {
+        if !self.registered || self.bench {
+            return;
+        }
+        // SAFETY: NOTIFYICONDATAW contains only handles, scalars and arrays.
+        let mut data: NotifyIconData = unsafe { std::mem::zeroed() };
+        data.size = size_of::<NotifyIconData>() as u32;
+        data.window = self.window;
+        data.id = ICON_ID;
+        data.flags = 0x10; // NIF_INFO
+        data.info_flags = if warning { 2 } else { 1 };
+        data.timeout_or_version = 4000;
+        data.info_title[..10].copy_from_slice(&wide("CoolerSync")[..10]);
+        data.info[..128].copy_from_slice(&tooltip(text));
+        unsafe {
+            Shell_NotifyIconW(NIM_MODIFY, &data);
+        }
+    }
+
+    pub(super) fn menu(&self, sending: bool, ready: bool, pt: bool) -> Option<Action> {
         if self.bench || !self.registered {
             return None;
         }
-        const MF_GRAYED: u32 = 1;
-        const MF_SEPARATOR: u32 = 0x800;
-        const TPM_RIGHTBUTTON: u32 = 2;
-        const TPM_NONOTIFY: u32 = 0x80;
-        const TPM_RETURNCMD: u32 = 0x100;
         let toggle = if sending {
             "Stop sending"
         } else {
             "Start sending"
         };
-        let state = if sending || ready { 0 } else { MF_GRAYED };
-        let mut cursor = Point { x: 0, y: 0 };
-        // SAFETY: cursor is writable. The menu is owned locally, strings are
-        // copied by AppendMenuW, and the window is owned by this same thread.
+        let mut cursor = Point::default();
+        // SAFETY: the calling thread owns the window. WM_NULL dismisses
+        // subsequent tray menus correctly after returning from the modal loop.
         let command = unsafe {
             if GetCursorPos(&mut cursor) == 0 {
                 return None;
             }
-            let menu = CreatePopupMenu();
-            if menu.is_null() {
-                return None;
-            }
-            let complete = AppendMenuW(menu, 0, 1, wide("Open dashboard").as_ptr()) != 0
-                && AppendMenuW(menu, state, 2, wide(toggle).as_ptr()) != 0
-                && AppendMenuW(menu, MF_SEPARATOR, 0, null()) != 0
-                && AppendMenuW(menu, 0, 3, wide("Exit CoolerSync").as_ptr()) != 0;
-            let id = if complete {
-                SetForegroundWindow(self.window);
-                let selected = TrackPopupMenu(
-                    menu,
-                    TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD,
-                    cursor.x,
-                    cursor.y,
-                    0,
-                    self.window,
-                    null(),
-                );
-                // WM_NULL lets Windows dismiss subsequent tray menus correctly.
-                PostMessageW(self.window, 0, 0, 0);
-                selected
-            } else {
-                0
-            };
-            DestroyMenu(menu);
-            id
+            SetForegroundWindow(self.window);
+            let selected = super::popup::tray(
+                self.window,
+                cursor.x,
+                cursor.y,
+                [
+                    tr("Open dashboard", pt),
+                    tr(toggle, pt),
+                    tr("Exit CoolerSync", pt),
+                ],
+                sending || ready,
+            );
+            PostMessageW(self.window, 0, 0, 0);
+            selected
         };
         match command {
             1 => Some(Action::Open),
             2 if sending || ready => Some(Action::Toggle),
-            3 => Some(Action::Exit),
+            4 => Some(Action::Exit),
             _ => {
                 self.notify(NIM_SETFOCUS, 0);
                 None
@@ -220,11 +221,7 @@ struct NotifyIconData {
 }
 const _: () = assert!(size_of::<NotifyIconData>() == 976);
 
-#[repr(C)]
-struct Point {
-    x: i32,
-    y: i32,
-}
+use super::frame::Point;
 
 #[link(name = "shell32")]
 extern "system" {
@@ -240,19 +237,7 @@ extern "system" {
         action: u32,
         change: Handle,
     ) -> i32;
-    fn CreatePopupMenu() -> Handle;
-    fn AppendMenuW(menu: Handle, flags: u32, id: usize, label: *const u16) -> i32;
-    fn DestroyMenu(menu: Handle) -> i32;
     fn GetCursorPos(point: *mut Point) -> i32;
     fn SetForegroundWindow(window: Handle) -> i32;
-    fn TrackPopupMenu(
-        menu: Handle,
-        flags: u32,
-        x: i32,
-        y: i32,
-        reserved: i32,
-        window: Handle,
-        exclude: *const std::ffi::c_void,
-    ) -> i32;
     fn PostMessageW(window: Handle, message: u32, wparam: usize, lparam: isize) -> i32;
 }

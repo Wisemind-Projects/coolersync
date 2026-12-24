@@ -7,8 +7,7 @@ use std::mem::{size_of, size_of_val};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::ptr::null;
 
-const UNKNOWN: &str = "Cannot check for cooler app conflicts.";
-const CONFLICT: &str = "Close the legacy cooler app and service.";
+const UNKNOWN: &str = "Conflict check failed";
 
 #[repr(C)]
 struct ProcessEntry {
@@ -77,7 +76,7 @@ fn processes() -> Check<()> {
                 .position(|&unit| unit == 0)
                 .ok_or(UNKNOWN)?;
             if legacy_name(&entry.name[..end]) {
-                return Err(CONFLICT);
+                return Err("Legacy app active");
             }
             if Process32NextW(snapshot.as_raw_handle(), &mut entry) == 0 {
                 return if GetLastError() == ERROR_NO_MORE_FILES {
@@ -150,7 +149,7 @@ fn service() -> Check<()> {
             return Err(UNKNOWN);
         }
         if status[1] != SERVICE_STOPPED {
-            return Err(CONFLICT);
+            return Err("Legacy service active");
         }
     }
     Ok(())

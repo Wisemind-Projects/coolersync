@@ -1,5 +1,7 @@
 # Continuous tray stability test
 
+This comparison covers the direct Rust implementation tested before the [Rust edition](RUST-EDITION.md) added the full dashboard and a separate compatibility provider. The results below do not predict total process memory or CPU usage in the new default mode.
+
 **Result on December 23, 2026.** Both senders completed 3,600 valid USB updates. In the last 900 updates, Rust used 58.23% less resident memory and 83.92% fewer CPU cycles per update than optimized C#. The installed dashboard resumed sending and both temporary system power requests were released.
 
 | Measure | Optimized C# | Native Rust |

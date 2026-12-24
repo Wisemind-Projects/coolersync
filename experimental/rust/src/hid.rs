@@ -15,23 +15,29 @@ type Check<T> = Result<T, &'static str>;
 
 // Do not filter out inaccessible or incompatible interfaces before counting.
 // With two matching paths it is unsafe to guess which one is the display.
-fn single_path(list: &[u16]) -> Check<Vec<u16>> {
+fn candidates(list: &[u16]) -> Check<Vec<&[u16]>> {
     if list.last() != Some(&0) {
         return Err("Invalid USB interface list.");
     }
-    let mut found = None;
+    let mut found = Vec::new();
     for path in list.split(|&unit| unit == 0).take_while(|p| !p.is_empty()) {
         if String::from_utf16_lossy(path)
             .to_ascii_lowercase()
             .contains("vid_aa88&pid_8666")
         {
-            if found.is_some() {
-                return Err("Multiple cooler displays detected.");
-            }
-            found = Some(path);
+            found.push(path);
         }
     }
-    let path = found.ok_or("No cooler display detected.")?;
+    Ok(found)
+}
+
+fn single_path(list: &[u16]) -> Check<Vec<u16>> {
+    let paths = candidates(list)?;
+    let path = match paths.as_slice() {
+        [] => return Err("No cooler display detected."),
+        [only] => *only,
+        _ => return Err("Multiple cooler displays detected."),
+    };
     Ok(path.iter().copied().chain([0]).collect())
 }
 
@@ -70,7 +76,7 @@ trait Backend {
     fn ensure_running(&self, signal: &Self::Signal) -> Check<()>;
     fn interfaces(&self) -> Check<Vec<u16>>;
     fn conflicts(&self) -> Check<()>;
-    fn open(&self, path: &[u16], access: Access) -> Check<(Self::Device, Profile)>;
+    fn open(&self, path: &[u16], access: Access) -> Check<(Self::Device, Profile, u16)>;
     fn write(&self, device: &Self::Device, report: &[u8; 11]) -> Check<u32>;
     fn now(&self) -> Instant {
         Instant::now()
@@ -78,7 +84,7 @@ trait Backend {
 }
 
 fn checked_open<B: Backend>(io: &B, path: &[u16], access: Access) -> Check<B::Device> {
-    let (device, profile) = io.open(path, access)?;
+    let (device, profile, _) = io.open(path, access)?;
     if profile != DISPLAY {
         return Err("Incompatible cooler display.");
     }
@@ -150,6 +156,11 @@ impl<B: Backend> Active<B> {
 pub(crate) struct Session(Option<Active<Windows>>);
 
 impl Session {
+    pub(crate) fn check_running(&self) -> Check<()> {
+        let active = self.0.as_ref().ok_or("Display updates stopped.")?;
+        active.io.ensure_running(&active.stop)
+    }
+
     pub(crate) fn begin(consent: bool) -> Check<Self> {
         Ok(Self(Some(Active::begin(consent, Windows::load)?)))
     }
@@ -161,4 +172,91 @@ impl Session {
         self.0 = Some(active);
         Ok(())
     }
+}
+
+/// Display discovery for the dashboard and exported reports. This does not
+/// reserve the display or replace any of the checks on the actual write path.
+#[derive(Clone, Debug)]
+pub(crate) struct DisplayInfo {
+    pub state: &'static str,
+    pub conflict: Option<&'static str>,
+    pub candidates: Vec<serde_json::Value>,
+}
+
+impl DisplayInfo {
+    pub fn detect() -> Self {
+        Windows::load()
+            .and_then(|io| describe(&io))
+            .unwrap_or(Self {
+                state: "Display unavailable",
+                conflict: None,
+                candidates: Vec::new(),
+            })
+    }
+    pub fn compatible(&self) -> bool {
+        self.state == "Compatible"
+    }
+    pub fn label(&self) -> &'static str {
+        if self.compatible() {
+            "USB HID    AA88:8666    /    11 bytes"
+        } else {
+            self.state
+        }
+    }
+    pub fn hint(&self) -> &'static str {
+        match self.state {
+            "Legacy app active" | "Legacy service active" | "Display busy" => {
+                "Close the old cooler app. If you removed it, restart Windows."
+            }
+            "Conflict check failed" => {
+                "Could not check the old cooler service. Restart Windows and try again."
+            }
+            "Access denied" => {
+                "Windows denied USB access. Close other cooler apps and check permissions."
+            }
+            "HID read failed" => {
+                "Cannot read USB details. Restart Windows. If this persists, export a report."
+            }
+            "Incompatible HID" => {
+                "Unexpected USB format. Export a report from Settings to check compatibility."
+            }
+            _ => self.state,
+        }
+    }
+}
+
+fn describe(io: &impl Backend) -> Check<DisplayInfo> {
+    use serde_json::json;
+    let list = io.interfaces()?;
+    let paths = candidates(&list)?;
+    let mut records = vec![];
+    let mut status = "No supported display";
+    let conflict = if paths.len() == 1 {
+        io.conflicts().err()
+    } else {
+        None
+    };
+    for path in paths {
+        let terminated: Vec<_> = path.iter().copied().chain([0]).collect();
+        records.push(match io.open(&terminated,Access::Metadata){
+           Ok((_,p,version))=>{
+              status=if p==DISPLAY{"Compatible"}else{"Incompatible HID"};
+              json!({"Vendor":format!("{:04X}",p.vid),"Product":format!("{:04X}",p.pid),"Version":format!("{version:04X}"),"Error":null,"InputBytes":p.input,"OutputBytes":p.output,"FeatureBytes":p.feature,"UsagePage":p.page,"Usage":p.usage})
+           }
+           Err(e)=>{
+              status=match e {"Cooler display in use."=>"Display busy","USB access denied."=>"Access denied",_=>"HID read failed"};
+              json!({"Error":e})
+           }
+        });
+    }
+    let state = if records.len() > 1 {
+        "Multiple displays"
+    } else {
+        conflict.unwrap_or(status)
+    };
+    Ok(DisplayInfo {
+        state,
+        conflict,
+        candidates: records,
+    })
 }

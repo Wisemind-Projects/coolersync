@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: MPL-2.0
+//! One worker owns all the sensor handles for their full lifetime. Only
+//! snapshots may cross the thread boundary, never a live DLL or I/O handle.
+use crate::{
+    compat::Bridge,
+    hid::DisplayInfo,
+    nvml::Gpu,
+    packet, pawnio,
+    sensors::{Inventory, Preferences, Reading, Selection},
+    shared,
+    windows::{machine_string, Counters},
+    NativeSample, FIELDS,
+};
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+use time::OffsetDateTime;
+
+#[derive(Default, Clone, Debug, PartialEq)]
+pub(super) enum Mode {
+    #[default]
+    Compatible,
+    Native,
+    Preview(PathBuf),
+}
+
+enum Provider {
+    Library(Result<Bridge, String>),
+    Native(pawnio::Sensors),
+    Preview(PathBuf),
+}
+
+pub(super) struct Poller {
+    provider: Provider,
+    counters: Counters,
+    gpu: Option<Gpu>,
+}
+
+pub(super) struct Snapshot {
+    pub time: OffsetDateTime,
+    pub sample: NativeSample,
+    pub inv: Inventory,
+    pub sel: Selection,
+    pub watts: Option<f64>,
+    pub display: DisplayInfo,
+    pub preview: bool,
+    pub failure: bool,
+}
+
+impl Snapshot {
+    pub fn fresh(&self) -> bool {
+        Instant::now()
+            .checked_duration_since(self.sample.started)
+            .is_some_and(|age| age <= Duration::from_secs(5))
+    }
+    pub fn ready(&self) -> bool {
+        !self.preview
+            && !self.failure
+            && !self.sample.shared.contains(&true)
+            && self.fresh()
+            && self.display.compatible()
+            && packet(self.sample.values).is_some()
+    }
+}
+
+fn native_tree(pawn: &mut pawnio::Sensors) -> Inventory {
+    let mut inv = Inventory {
+        processor: machine_string(
+            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0",
+            "ProcessorNameString",
+        )
+        .unwrap_or_default()
+        .trim()
+        .to_owned(),
+        motherboard: machine_string(r"HARDWARE\DESCRIPTION\System\BIOS", "BaseBoardProduct")
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    let [cpu, board, fan] = pawn.poll();
+    for (kind, device, id, name, value) in [
+        ("cpu", "pawnio/intel/0", "package", "CPU Package", cpu),
+        (
+            "board",
+            "pawnio/nct6687d/0",
+            "temperature/1",
+            "System",
+            board,
+        ),
+        ("fan", "pawnio/nct6687d/0", "fan/4", "System Fan #3", fan),
+    ] {
+        if value.is_some() {
+            inv.add(Reading {
+                kind: kind.into(),
+                device: device.into(),
+                model: if kind == "cpu" {
+                    inv.processor.clone()
+                } else {
+                    inv.motherboard.clone()
+                },
+                id: format!("{device}/{id}"),
+                name: name.into(),
+                value: value.map(f64::from),
+            });
+        }
+    }
+    for (name, result) in ["CPU", "NCT6687D"].into_iter().zip(pawn.diagnostics()) {
+        if result != "OK" {
+            inv.warnings.push(format!("PawnIO {name} / {result}"));
+        }
+    }
+    inv
+}
+
+impl Poller {
+    pub fn new(mode: Mode) -> Self {
+        let provider = match mode {
+            Mode::Native => Provider::Native(pawnio::Sensors::new()),
+            Mode::Compatible => Provider::Library(Bridge::open()),
+            Mode::Preview(path) => Provider::Preview(path),
+        };
+        Self {
+            provider,
+            counters: Counters::new(),
+            gpu: None,
+        }
+    }
+
+    pub fn poll(&mut self, p: &Preferences) -> Snapshot {
+        let started = Instant::now();
+        let time = OffsetDateTime::now_utc();
+        let (mut load, mut memory, mut power) = self.counters.poll_precise();
+        let mut preview = false;
+        let mut failure = false;
+        let mut inv = match &mut self.provider {
+            Provider::Library(bridge) => {
+                let result = bridge
+                    .as_mut()
+                    .map_err(|e| e.clone())
+                    .and_then(|b| b.poll(power.is_none()));
+                match result {
+                    Ok((tree, fallback)) => {
+                        power = power.or(fallback);
+                        tree
+                    }
+                    Err(message) => {
+                        failure = true;
+                        *bridge = Err(message.clone());
+                        Inventory {
+                            warnings: vec![message],
+                            ..Default::default()
+                        }
+                    }
+                }
+            }
+            Provider::Native(pawn) => native_tree(pawn),
+            Provider::Preview(path) => {
+                // Never promote a file to a live source, even with a full inventory.
+                preview = true;
+                let (values, tree) = shared::read_tree(path)
+                    .map(|(sample, mut root)| (sample.values, root["sample"]["Hardware"].take()))
+                    .unwrap_or_default();
+                load = values[2];
+                memory = values[3];
+                power = if tree["Sources"]["cpuPowerW"] == "Windows/RAPL_Package0_PKG" {
+                    values[7].map(f64::from)
+                } else {
+                    None
+                };
+                serde_json::from_value(tree).unwrap_or_default()
+            }
+        };
+        if !preview && inv.needs_nvml(&p.gpu) {
+            if self.gpu.is_none() {
+                self.gpu = Gpu::init();
+            }
+            if let Some(gpu) = &self.gpu {
+                gpu.inventory(&mut inv);
+            } else if !p.gpu.is_empty() {
+                inv.warnings.push("NVML unavailable.".into());
+            }
+        }
+        let sel = inv.select(p, [load, memory, power.map(|n| n as u32)]);
+        let watts = sel.sources.get("cpuPowerW").and_then(|id| {
+            if id == "Windows/RAPL_Package0_PKG" {
+                power
+            } else {
+                inv.sensors
+                    .iter()
+                    .find(|r| r.id == *id && r.kind == "power")?
+                    .value
+            }
+        });
+        let sample = NativeSample {
+            started,
+            values: sel.values,
+            shared: [preview; 8],
+        };
+        let display = DisplayInfo::detect();
+        Snapshot {
+            time,
+            sample,
+            inv,
+            sel,
+            watts,
+            display,
+            preview,
+            failure,
+        }
+    }
+}
+
+/// Exercise the actual library, private pipe, Windows counters and Rust
+/// selection together. No device reservation, writes or preferences.
+pub fn probe_compat() -> Result<(), String> {
+    let mut source = Poller::new(Mode::Compatible);
+    let p = Preferences::default();
+    let first = source.poll(&p);
+    if first.failure {
+        return Err(first.inv.warnings.join(", "));
+    }
+    std::thread::sleep(Duration::from_millis(1050));
+    let s = source.poll(&p);
+    if s.failure {
+        return Err(s.inv.warnings.join(", "));
+    }
+    let missing: Vec<_> = FIELDS
+        .into_iter()
+        .zip(s.sel.values)
+        .filter_map(|(k, v)| v.is_none().then_some(k))
+        .collect();
+    println!(
+        "{}",
+        serde_json::json!({"provider":"LibreHardwareMonitor","sensorCount":s.inv.sensors.len(),
+   "missing":missing,"warnings":s.inv.warnings,"display":s.display.state,"board":s.sel.board_selection,
+   "validPacket":s.fresh()&&packet(s.sample.values).is_some()})
+    );
+    Ok(())
+}

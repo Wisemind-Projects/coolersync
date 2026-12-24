@@ -12,6 +12,10 @@ pub(super) struct Imported {
 }
 
 pub(super) fn read(path: &Path) -> Option<Imported> {
+    read_tree(path).map(|(sample, _)| sample)
+}
+
+pub(super) fn read_tree(path: &Path) -> Option<(Imported, Value)> {
     const LIMIT: u64 = 1 << 20;
     let mut data = Vec::new();
     File::open(path)
@@ -23,7 +27,7 @@ pub(super) fn read(path: &Path) -> Option<Imported> {
         return None;
     }
     let root = serde_json::from_slice::<Value>(&data).ok()?;
-    decode(&root, OffsetDateTime::now_utc())
+    Some((decode(&root, OffsetDateTime::now_utc())?, root))
 }
 
 fn source_device<'a>(hardware: &'a Value, field: &str, kind: &str) -> Option<&'a str> {

@@ -121,7 +121,7 @@ impl Windows {
         }
     }
 
-    fn profile(&self, device: &OwnedHandle) -> Check<Profile> {
+    fn profile(&self, device: &OwnedHandle) -> Check<(Profile, u16)> {
         const HIDP_STATUS_SUCCESS: i32 = 0x110000;
         let mut attrs = Attributes {
             size: size_of::<Attributes>() as u32,
@@ -143,15 +143,18 @@ impl Windows {
                 return Err(DESCRIPTOR);
             }
         }
-        Ok(Profile {
-            vid: attrs.vid,
-            pid: attrs.pid,
-            page: caps.page,
-            usage: caps.usage,
-            input: caps.input,
-            output: caps.output,
-            feature: caps.feature,
-        })
+        Ok((
+            Profile {
+                vid: attrs.vid,
+                pid: attrs.pid,
+                page: caps.page,
+                usage: caps.usage,
+                input: caps.input,
+                output: caps.output,
+                feature: caps.feature,
+            },
+            attrs.version,
+        ))
     }
 }
 
@@ -221,7 +224,7 @@ impl Backend for Windows {
         legacy::check()
     }
 
-    fn open(&self, path: &[u16], access: Access) -> Check<(OwnedHandle, Profile)> {
+    fn open(&self, path: &[u16], access: Access) -> Check<(OwnedHandle, Profile, u16)> {
         const GENERIC_WRITE: u32 = 0x4000_0000;
         const OPEN_EXISTING: u32 = 3;
         let (rights, share) = match access {
@@ -252,8 +255,8 @@ impl Backend for Windows {
             }
             OwnedHandle::from_raw_handle(raw)
         };
-        let profile = self.profile(&device)?;
-        Ok((device, profile))
+        let (profile, version) = self.profile(&device)?;
+        Ok((device, profile, version))
     }
 
     fn write(&self, device: &OwnedHandle, report: &[u8; 11]) -> Check<u32> {

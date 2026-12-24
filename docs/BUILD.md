@@ -16,6 +16,28 @@ The first command downloads the archives listed in [dependencies.json](../build/
 - The smoke build extracts to a fresh directory under `out/smoke`, checks the task definition and installed files and uninstalls. It checks driver consent and rejection of invalid files, skipping real task registration, shortcuts, driver execution and dashboard launch. Use `-Language ptBR` for the Portuguese setup test. Add `-TestDownload` to `Test-Setup.ps1` to fetch and verify the official PawnIO installer inside the temporary test directory. The smoke build excludes the driver execution code.
 - `Verify.exe --test` uses in-memory samples and fake USB transport. `--tray` checks the custom header during focus and icon changes and exercises the tray, guided selection and 130 window sizes on an interactive Windows desktop without starting the hardware monitor. `--scan` reads the current PC and prints a local diagnostic report. Do not post it unredacted.
 
+## Rust edition
+
+On Windows x64, add a stable Rust toolchain to the prerequisites above. This branch was tested with Rust 1.100.1 targeting `x86_64-pc-windows-gnu`. The scripts can also use an existing toolchain in `.cache/rust` and Cargo home in `.cache/cargo`. PowerShell 7.2 or later is recommended.
+
+```powershell
+./build/Build-Rust.ps1
+./build/Package-Rust.ps1
+./out/rust/release/coolersync-probe.exe --compat
+./out/rust/release/coolersync-probe.exe --compat-tray
+```
+
+The first command restores verified runtime libraries and PawnIO modules, compiles the private provider, checks its pipe protocol, runs isolated tests, compiles the Rust binaries with locked dependencies and stamps only the dashboard with icon, version and elevation resources. The second compiles the login launcher and Inno Setup installer and creates an allowlisted portable ZIP. Both packages are unsigned and go to `out/rust/setup`. Building runs no installer, registers no startup task and sends nothing to USB.
+
+The optional probe commands read local sensors without saving preferences. Administrator access is needed to validate low-level sensors on the reference PC. To compare the selected sources, values and packet against the same fresh inventory from a running C# dashboard on automatic with its primary RPM channel, run this separately with Cargo on PATH.
+
+```powershell
+$env:COOLERSYNC_CSHARP_STATUS = Join-Path $env:ProgramFiles 'CoolerSync/status.json'
+cargo test --locked --manifest-path experimental/rust/Cargo.toml --lib compare_live_csharp_selection -- --ignored
+```
+
+See [Rust edition](RUST-EDITION.md) for launch modes and scope of hardware testing. The older [tray benchmarks](TRAY-STABILITY.md) describe a previous native build. Any measurement of the default edition must include the provider process.
+
 ## Before a release
 
 1. Review the dependency manifest, third-party notices, device permissions and USB protocol tests. Keep the app, launcher, installer and signing XML versions in sync.

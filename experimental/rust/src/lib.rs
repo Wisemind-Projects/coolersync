@@ -3,10 +3,13 @@
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 compile_error!("CoolerSync requires 64-bit Windows (x86_64).");
 
+mod compat;
 pub mod dashboard;
 mod hid;
+mod i18n;
 mod nvml;
 mod pawnio;
+mod sensors;
 mod shared;
 pub mod windows;
 

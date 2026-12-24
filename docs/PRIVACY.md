@@ -1,5 +1,7 @@
 # Privacy
 
+The experimental [Rust edition](RUST-EDITION.md) keeps separate preferences at `HKCU\Software\CoolerSync\Rust`, its own local status file and optional CoolerSync Rust login entries. Its default sensor provider sends local readings to the Rust process through private standard streams. The provider accepts only polling and health requests. It does not receive USB commands. File preview mode does not write settings or status.
+
 CoolerSync processes sensor data locally. The application has no analytics, advertising, account login, automatic report submission or update service. It sends readings to the connected USB display only when sending is enabled. It does not transmit information to networked systems unless explicitly requested by the user or operator.
 
 - The dashboard keeps chart samples in memory. It replaces `status.json` in the application folder with the current state. Hardware models and readings may be visible to other local users with read access.
