@@ -38,7 +38,7 @@ A saved source stays unavailable if it disappears. Use **Choose source** to repl
 | `.\coolersync-probe.exe --compat-tray` | Exercise three polls in the tray with the bundled provider and USB transmission disabled. |
 | `.\coolersync-probe.exe --native` or `--check-usb` | Inspect the direct sensor profile or HID compatibility separately. |
 
-The optional standalone ZIP starts in native mode, omits the managed provider and rejects `--compat`. Use `coolersync-probe.exe --measure-native` for the dashboard sensor catalog. The older probe switch `--native` checks only the original direct profile. Both checks leave USB output disabled.
+The optional standalone installer and ZIP start in native mode, omit the managed provider and reject `--compat`. Use `coolersync-probe.exe --measure-native` for the dashboard sensor catalog. The older probe switch `--native` checks only the original direct profile. Both checks leave USB output disabled.
 
 For the compatibility edition, keep the app and provider together. If the provider exits or stops responding, the dashboard discards the failed reply and disables sending. Check the packaged files and restart the dashboard. Manual identifiers can differ between modes. Use Automatic before switching if you want the other provider to select its own sources.
 
@@ -50,4 +50,4 @@ The full provider was checked on an Intel Core i5-12400F, MSI PRO H610M-B DDR4 a
 
 The historical one-hour measurements refer to the earlier direct Rust implementation. The full provider starts an additional process, so neither those resource numbers nor the native tray benchmark describe the combined footprint. Include both `coolersync-rust.exe` and `CoolerSync.Sensors.exe` when measuring this edition.
 
-This build was packaged locally. The installer, startup registration and physical display output of this revised build have not been exercised. See the project license and third-party notices included with the package.
+The Windows build checks the installer payload and task definition in isolation. Test startup and physical output separately on the intended machine. See the project license and third-party notices included with the package.

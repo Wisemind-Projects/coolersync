@@ -40,7 +40,9 @@ See [Rust edition](RUST-EDITION.md) for launch modes and scope of hardware testi
 
 ### Standalone Rust package
 
-Run `./build/Package-Standalone.ps1` in PowerShell 7.2+ to build and test the separate native variant. It uses the same Rust dependencies, signed PawnIO modules and Win32 resource stamping step. Only the build uses PowerShell and the .NET Framework resource compiler. The standalone binaries exclude the managed bridge. The ZIP goes to `out/rust-standalone/CoolerSync-Rust-Native-x64.zip`. Its contents are restricted to the dashboard, optional read-only probe, README and license files.
+Run `./build/Package-Standalone.ps1` in PowerShell 7.2+ to build and test the separate native variant. It uses the same Rust dependencies, signed PawnIO modules and Win32 resource stamping step. Only the build uses PowerShell and the .NET Framework resource compiler. The standalone binaries exclude the managed bridge. The installer and ZIP go to `out/rust-standalone/`. Only the installer includes the native login launcher. The ZIP is named `CoolerSync-Rust-Native-x64.zip`. Its contents are restricted to the dashboard, optional read-only probe, README and license files.
+
+After packaging both variants, run `./build/Test-RustPackages.ps1` to check the archives, installer payloads, startup XML and removal in temporary directories. Windows build runs these checks on pull requests, main and version tags. It uploads the two installer and ZIP pairs as `unsigned-rust-compatible` and `unsigned-rust-native`. For a Rust preview, download those artifacts from the successful tag run, generate `SHA256SUMS.txt` for the four files and publish a separate unsigned pre-release. Leave older tag assets intact.
 
 For the two-provider benchmark see [sensor comparison](NO-SENSOR-PROCESS.md). Use the regular Rust package when hardware coverage outside the verified native profile matters.
 

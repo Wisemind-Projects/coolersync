@@ -12,7 +12,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-2025
-    timeout-minutes: 20
+    timeout-minutes: 30
+    env:
+      RUSTUP_TOOLCHAIN: stable-x86_64-pc-windows-msvc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,4 +31,29 @@ jobs:
         with:
           name: unsigned-setup
           path: out/setup/*.exe
+          if-no-files-found: error
+      - name: Test and package Rust with LibreHardwareMonitor
+        run: |
+          rustc --version --verbose
+          ./build/Build-Rust.ps1
+          ./build/Package-Rust.ps1
+      - name: Test and package standalone Rust
+        run: ./build/Package-Standalone.ps1
+      - name: Verify both Rust portable archives and isolated setup payloads
+        run: ./build/Test-RustPackages.ps1
+      - name: Upload unsigned Rust compatibility packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-rust-compatible
+          path: |
+            out/rust/setup/CoolerSync-Rust-Setup-*.exe
+            out/rust/setup/CoolerSync-Rust-Portable-*.zip
+          if-no-files-found: error
+      - name: Upload unsigned Rust native packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-rust-native
+          path: |
+            out/rust-standalone/CoolerSync-Rust-Native-Setup-*.exe
+            out/rust-standalone/CoolerSync-Rust-Native-x64.zip
           if-no-files-found: error
