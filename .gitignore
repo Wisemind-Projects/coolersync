@@ -1,6 +1,7 @@
 # Build outputs and compiler inputs restored by build/Restore.ps1
 .cache/
 out/
+experimental/rust/target/
 Previews/
 Source/build/
 *.dll

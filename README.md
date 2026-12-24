@@ -7,11 +7,19 @@
 
 [**Download CoolerSync for Windows from GitHub Releases**](https://github.com/Wisemind-Projects/coolersync/releases)
 
-You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 or later, and administrator access. The current beta is unsigned, so Windows may show an unknown publisher warning. You can [check the file before running it](#verify-the-download).
+Choose one edition for Windows 10 or 11 x64. The current previews are unsigned and need administrator access. [Verify your download](#verify-the-download) before opening it.
+
+| Edition | When to use it | Requirements |
+| --- | --- | --- |
+| [Rust with LibreHardwareMonitor](docs/RUST-EDITION.md) | Choose this Rust build for broader hardware coverage, including AMD and Intel graphics. | .NET Framework 4.8 for the helper process |
+| [Rust Native](docs/RUST-NATIVE.md) | Tested on a Core i5-12400F, MSI PRO H610M-B DDR4 and RTX 3060. Other boards and CPUs may lack readings. | PawnIO for low-level readings. No .NET runtime |
+| [Original C# beta](https://github.com/Wisemind-Projects/coolersync/releases/tag/v1.0.0-beta.1) | Previous Windows dashboard and installer | .NET Framework 4.8 |
+
+Both Rust editions support English and Brazilian Portuguese, the system tray, sensor selection, diagnostics and USB display output. Each has an installer and a portable ZIP. They share Rust preferences. Keep just one sender active. [Sensor comparison](docs/NO-SENSOR-PROCESS.md) · [Build instructions](docs/BUILD.md#rust-edition)
 
 ## Download and install
 
-1. Choose a version in [Releases](https://github.com/Wisemind-Projects/coolersync/releases) and click **Download CoolerSync**. Betas carry a **Pre-release** label. Under **Assets**, the Windows installer is the `.exe` file.
+1. Choose a version in [Releases](https://github.com/Wisemind-Projects/coolersync/releases) and use the installer link for your edition. For portable use, extract the matching ZIP and follow the enclosed README. Betas carry a **Pre-release** label.
 2. Quit any other app that sends readings to the cooler. Check the system tray near the Windows clock. If you just uninstalled one of these apps, restart Windows first.
 3. Open the downloaded file, approve the Windows administrator prompt and click **Next**.
 4. To have the display update whenever you sign in, select both **Start CoolerSync in the tray** and **Send readings automatically**. For manual use, leave both unchecked. The desktop shortcut is optional.
@@ -84,7 +92,7 @@ To remove CoolerSync, quit it and uninstall it from the Windows app list. Your s
 3. Run the command below. If the folder contains several installers, find yours by its file name under `Path`. Compare its `Hash` with the value beside that same file name in `SHA256SUMS.txt`. Letter case doesn't matter. If the values differ, don't run the installer.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\CoolerSync-Setup-*.exe | Format-List Path, Hash
+Get-ChildItem -File .\CoolerSync*.exe,.\CoolerSync*.zip | Get-FileHash -Algorithm SHA256 | Format-List Path, Hash
 ```
 
 ## Project

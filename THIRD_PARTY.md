@@ -16,6 +16,12 @@ The [dependency manifest](build/dependencies.json) lists the exact package versi
 
 We use [Inno Setup](https://jrsoftware.org/isinfo.php) by Jordan Russell and Martijn Laan to build the Windows installer. Read the [Inno Setup license](https://jrsoftware.org/files/is/license.txt) before building or distributing the installer.
 
+## Experimental Rust dashboard
+
+The [Rust edition](docs/RUST-EDITION.md) uses [locked Rust packages](experimental/rust/Cargo.lock) for JSON and timestamp handling. Its separate installer and portable ZIP include the [Rust dependency notices](experimental/rust/THIRD-PARTY.txt) and the LibreHardwareMonitor runtime and notices listed above. The original C# installer continues to package only the C# edition.
+
+The native preview embeds the unchanged IntelMSR and LpcIO modules from [PawnIO.Modules 0.2.2](https://github.com/namazso/PawnIO.Modules/releases/tag/0.2.2). See the [module sources and license](https://github.com/namazso/PawnIO.Modules/tree/0.2.2). The restore script verifies the release archive before extracting the modules, and the build includes its COPYING file as `PawnIO-COPYING.txt`. The preview uses the separately installed PawnIOLib in Program Files. It does not bundle the driver or its DLL.
+
 ## Optional PawnIO driver
 
 The PawnIO modules listed above are part of LibreHardwareMonitor. Windows installs the driver separately, so other programs can use it too.
