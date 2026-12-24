@@ -139,6 +139,7 @@ impl Poller {
     pub fn poll(&mut self, p: &Preferences) -> Snapshot {
         let started = Instant::now();
         let time = OffsetDateTime::now_utc();
+        let priming = self.counters.priming_power();
         let (mut load, mut memory, mut power) = self.counters.poll_precise();
         let mut preview = false;
         #[cfg(not(feature = "standalone"))]
@@ -168,7 +169,10 @@ impl Poller {
                 }
             }
             Provider::Native(native) => {
-                power = power.or_else(crate::wmi::package_watts);
+                // Avoid loading WMI just to fill an incomplete warm-up frame.
+                if !priming {
+                    power = power.or_else(crate::wmi::package_watts);
+                }
                 native.inventory()
             }
             Provider::Preview(path) => {

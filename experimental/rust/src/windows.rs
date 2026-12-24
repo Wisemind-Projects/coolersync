@@ -291,6 +291,12 @@ impl Counters {
         [cpu, ram, power.map(|w| w as u32)]
     }
 
+    /// The first successful PDH collection only establishes a time base.
+    /// The CPU load counter also needs a second poll for a usable frame.
+    pub(crate) fn priming_power(&self) -> bool {
+        self.last_poll.is_none() && self.power.is_some()
+    }
+
     pub(crate) fn poll_precise(&mut self) -> (Option<u32>, Option<u32>, Option<f64>) {
         let now = Instant::now();
         let consecutive = self
