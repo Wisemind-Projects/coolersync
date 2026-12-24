@@ -26,6 +26,11 @@ path = "src/app_bench.rs"
 name = "coolersync-tray-bench"
 path = "src/tray_bench.rs"
 
+[[bin]]
+name = "coolersync-native-startup"
+path = "src/native_startup.rs"
+required-features = ["standalone"]
+
 [features]
 # Standalone builds never compile or start the managed sensor bridge.
 standalone = []

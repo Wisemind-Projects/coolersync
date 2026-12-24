@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 #Requires -Version 7.2
-# No installer, login launcher, provider folder, status file or user settings.
+# Only setup includes the standard-user login launcher.
 [CmdletBinding()]
 param()
 $ErrorActionPreference='Stop'
@@ -9,7 +9,10 @@ $root=Split-Path -Parent $PSScriptRoot
 $release=Join-Path $root 'out\rust-standalone\release'
 $zip=Join-Path $root 'out\rust-standalone\CoolerSync-Rust-Native-x64.zip'
 $apps='coolersync-rust.exe','coolersync-probe.exe'
-foreach ($app in $apps) {
+$launcher = 'CoolerSync.Native.Startup.exe'
+Copy-Item -LiteralPath "$release\coolersync-native-startup.exe" -Destination "$release\$launcher" -Force
+Copy-Item -LiteralPath "$root\docs\RUST-NATIVE.md" -Destination "$release\Guide.txt" -Force
+foreach ($app in ($apps + $launcher)) {
     $file=[IO.File]::OpenRead("$release\$app")
     try {
         $pe=[Reflection.PortableExecutable.PEReader]::new($file)
@@ -35,4 +38,13 @@ try {
 } finally {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp }
 }
-Get-FileHash -LiteralPath $zip
+$inno = "$root\.cache\inno\tools\ISCC.exe"
+if (!(Test-Path -LiteralPath $inno)) { & "$PSScriptRoot\Restore.ps1" }
+& $inno '/Q' '/DRustEdition' '/DNativeEdition' "/O$root\out\rust-standalone" "$root\Source\CoolerSync.iss"
+if ($LASTEXITCODE) { throw 'Could not package native setup.' }
+$setup = "$root\out\rust-standalone\CoolerSync-Rust-Native-Setup-0.1.0.exe"
+$version = (Get-Item -LiteralPath $setup).VersionInfo
+if ($version.ProductName.Trim() -ne 'CoolerSync Rust Native' -or $version.ProductVersion.Trim() -ne '0.1.0.0') {
+    throw 'Unexpected native installer identity.'
+}
+Get-FileHash -LiteralPath $zip,$setup

@@ -20,7 +20,7 @@ try {
     & cargo test @options
     if ($LASTEXITCODE) { throw 'Rust tests failed.' }
     $binaries = @('--bins')
-    if ($Standalone) { $binaries = @('--bin','coolersync-rust','--bin','coolersync-probe') }
+    if ($Standalone) { $binaries = @('--bin','coolersync-rust','--bin','coolersync-probe','--bin','coolersync-native-startup') }
     & cargo build @options --release @binaries
     if ($LASTEXITCODE) { throw 'Rust build failed.' }
     & "$PSScriptRoot\Set-RustResources.ps1" -Standalone:$Standalone

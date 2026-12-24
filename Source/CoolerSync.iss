@@ -1,11 +1,17 @@
 ﻿; SPDX-License-Identifier: MPL-2.0
 #ifdef RustEdition
-#define Product "CoolerSync Rust"
 #define Version "0.1.0"
 #define FileVersion "0.1.0.0"
 #define Bin "coolersync-rust.exe"
+#ifdef NativeEdition
+#define Product "CoolerSync Rust Native"
+#define Launcher "CoolerSync.Native.Startup.exe"
+#define ReleaseDir "..\out\rust-standalone\release"
+#else
+#define Product "CoolerSync Rust"
 #define Launcher "CoolerSync.Rust.Startup.exe"
 #define ReleaseDir "..\out\rust\release"
+#endif
 #else
 #define FileVersion "1.0.0.1"
 #define Product "CoolerSync"
@@ -16,7 +22,9 @@
 #define BinHash GetSHA256OfFile(SourcePath + "app\" + Bin)
 #endif
 [Setup]
-#ifdef RustEdition
+#ifdef NativeEdition
+AppId={{8BFCDE59-C89E-4BC5-BB30-0B8E98B97F9E}
+#elif defined(RustEdition)
 AppId={{255CE7B1-C901-4695-BB46-5D9CDA5ACAF4}
 #else
 AppId={{F377B481-945D-4FBD-8C9E-3BFDC8399B9D}
@@ -71,7 +79,11 @@ PrivilegesRequired=admin
 DefaultDirName={code:InstallFolder}
 #ifdef RustEdition
 AppMutex=Local\CoolerSyncRust_Desktop_8666
+#ifdef NativeEdition
+OutputBaseFilename=CoolerSync-Rust-Native-Setup-{#Version}
+#else
 OutputBaseFilename=CoolerSync-Rust-Setup-{#Version}
+#endif
 #else
 AppMutex={code:InstalledAppMutex}
 OutputBaseFilename=CoolerSync-Setup-{#Version}
@@ -129,10 +141,12 @@ Source: "{#ReleaseDir}\{#Bin}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\{#Launcher}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\THIRD-PARTY.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\PawnIO-COPYING.txt"; DestDir: "{app}"; Flags: ignoreversion
+#ifndef NativeEdition
 Source: "{#ReleaseDir}\compat\CoolerSync.Sensors.exe"; DestDir: "{app}\compat"; Flags: ignoreversion
 Source: "{#ReleaseDir}\compat\CoolerSync.Sensors.exe.config"; DestDir: "{app}\compat"; Flags: ignoreversion
 Source: "{#ReleaseDir}\compat\*.dll"; DestDir: "{app}\compat"; Flags: ignoreversion
 Source: "{#ReleaseDir}\compat\notices\*.txt"; DestDir: "{app}\Components\Libraries"; Flags: ignoreversion
+#endif
 Source: "{#ReleaseDir}\Guide.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 #else
@@ -182,7 +196,10 @@ Type: files; Name: "{app}\status.json.tmp"
 var
   StartupFailed: Boolean;
 const
-#ifdef RustEdition
+#ifdef NativeEdition
+  JobName = 'CoolerSync Rust Native - Dashboard (8BFCDE59)';
+  JobTag = 'CoolerSync Rust Native / 8BFCDE59-C89E-4BC5-BB30-0B8E98B97F9E';
+#elif defined(RustEdition)
   JobName = 'CoolerSync Rust - Dashboard (255CE7B1)';
   JobTag = 'CoolerSync Rust / 255CE7B1-C901-4695-BB46-5D9CDA5ACAF4';
 #else
@@ -264,6 +281,7 @@ begin
   if WizardIsTaskSelected('send') then Result := '--send';
 end;
 
+#ifndef NativeEdition
 function InitializeSetup(): Boolean;
 var Net: Cardinal;
 begin
@@ -271,6 +289,7 @@ begin
   if not Result then SuppressibleMsgBox(Localized('CoolerSync requires .NET Framework 4.8 or later.','O CoolerSync requer o .NET Framework 4.8 ou posterior.'), mbError, MB_OK, IDOK);
 end;
 
+#endif
 procedure InitializeWizard;
 begin
   CheckLegacy;
